@@ -106,7 +106,9 @@ Turns a list of songs into a playlist, and can reorder it first.
   bullets work too.
 - **Start from an existing playlist** -- paste a Spotify playlist link and click
   **Load tracks** to fill the box with its tracks, in order. Rearrange them however
-  you like.
+  you like. **Load with BPM + key** does the same, and also shows a table of every
+  track's BPM and Camelot key (and where each came from) with a **Copy table**
+  button -- handy for pasting into a chat or a notes app.
 - **Create playlist** -- makes a new playlist with the title you give, in the
   box's order.
 - **Check only** -- looks every track up on Spotify and reports what it can't

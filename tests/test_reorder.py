@@ -210,11 +210,27 @@ class TableTests(unittest.TestCase):
     def test_rows_keep_order_and_show_unfolded_bpm_and_source(self):
         tracks = [{"line": "Slow - Band", "id": ID_A}, {"line": "Clip - Band", "id": ID_B},
                   {"line": "Gone - Band", "id": ID_C}]
-        rows = []
-        reorder.table(tracks, {ID_A: {"bpm": 160.0, "key": 9, "mode": 0}}, {},
-                      {"Clip - Band": {"bpm": 65.0}}, log=rows.append)
-        self.assertEqual([r[63:].split(None, 2) for r in rows[1:]],
-                         [["160", "8A", "reccobeats"], ["65", "?", "preview clip"], ["?", "?", "none"]])
+        rows = reorder.table_rows(tracks, {ID_A: {"bpm": 160.0, "key": 9, "mode": 0}}, {},
+                                  {"Clip - Band": {"bpm": 65.0}})
+        self.assertEqual([(r["n"], r["bpm"], r["key"], r["source"]) for r in rows],
+                         [(1, 160, "8A", "reccobeats"), (2, 65, "?", "preview clip"), (3, None, "?", "none")])
+
+    def test_typed_tempo_and_key_win_and_are_labelled(self):
+        tracks = [{"line": "Song - Band", "id": ID_A}]
+        rows = reorder.table_rows(tracks, {ID_A: {"bpm": 120.0}}, {}, {},
+                                  tempos={"song - band": 126}, keys={"SONG - Band": "Am"})
+        self.assertEqual((rows[0]["bpm"], rows[0]["key"], rows[0]["source"]),
+                         (126, "8A", "your tempo, your key"))
+
+    def test_text_table_is_aligned(self):
+        lines = reorder.format_table([
+            {"n": 1, "line": "Short - A", "bpm": 120, "key": "8A", "source": "both"},
+            {"n": 2, "line": "A Much Longer Title - Someone", "bpm": None, "key": "?", "source": "none"}])
+        header, first, second = lines
+        key_col = header.index("key")
+        self.assertEqual((first[key_col:key_col + 2], second[key_col]), ("8A", "?"))
+        bpm_end = header.index("BPM") + 3            # BPM is right-aligned under its heading
+        self.assertEqual((first[bpm_end - 3:bpm_end], second[bpm_end - 1]), ("120", "?"))
 
 
 class TypedKeyTests(unittest.TestCase):

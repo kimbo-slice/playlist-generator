@@ -1,5 +1,15 @@
 # Changelog
 
+## Load with BPM + key
+- New **Load with BPM + key** button in the Track list tab: loads a playlist's
+  tracks into the box as usual, and shows a table of each track's BPM, Camelot
+  key and source, in playlist order, with a **Copy table** button. Changes
+  nothing on Spotify. Uses saved lookups, plus any tempos/keys you typed in
+  (labelled "your tempo" / "your key"). `POST /api/playlist-table`.
+- The app's tempo lookup is now one shared step for Reorder and the table.
+- Live: "tear it down" (75 tracks, already saved) loaded with its table in ~9 s.
+- +5 offline tests (252 total, passing with the network blocked).
+
 ## Type in keys
 - The reorder panel lists tracks with no known key, each with a key box. Type
   the key in any common form -- Camelot (`8A`), Open Key (`1m`), or a name

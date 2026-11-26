@@ -67,6 +67,19 @@ matching can't reach (a perfect bike-ride song may never say "bike").
   vs. also lyric-checking the suggestions (stricter, but filters out great
   non-literal picks).
 
+## To do: review the testing approach  *(Kim wants time to think about it first)*
+- Today the tests use stand-ins for every outside service (Spotify, Genius,
+  LRCLIB, ReccoBeats, GetSongBPM, Deezer, the database), so they're *designed*
+  not to go online. But nothing in the repo *enforces* that: Claude runs them
+  with a temporary network cut-off from its own scratch folder, and a plain
+  `python3 -m unittest discover -s tests` has no cut-off.
+- Twice during development a test nearly reached something real (a preview-clip
+  download in a reorder test; the real database via `DATABASE_URL` in the app's
+  reorder tests). The cut-off caught both before shipping.
+- Option on the table: make the cut-off a permanent part of the suite, plus a
+  test that it's active. Decide after reviewing what kinds of tests exist and
+  what they check.
+
 ## Also noted
 - Long runs don't need custom rate-limit backoff — spotipy retries 429s (retries=3)
   and lyricsgenius paces requests (sleep_time=0.2). The slowness IS the protection.

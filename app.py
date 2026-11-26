@@ -67,6 +67,12 @@ class PlaylistLink(BaseModel):
     link: str
 
 
+class TableParams(BaseModel):
+    link: str                                   # a Spotify playlist link
+    tempos: Optional[Dict[str, float]] = None   # line -> BPM the user typed in
+    keys: Optional[Dict[str, str]] = None       # line -> key the user typed in
+
+
 class Run:
     """A single playlist-building run and its collected progress events."""
 
@@ -165,25 +171,11 @@ def _tempo_store():
     return tempo_store.build_tempo_store()
 
 
-def reorder_executor(run: Run) -> None:
-    """Look a track list up, get tempos, and emit the list in its new order.
+def _tempos_for(run: Run, tracks: list, emit):
+    """Saved lookups first, then the services and preview clips; saves what's new.
 
-    Changes nothing on Spotify. The final "reorder" event carries the new text
-    for the Track list box and the tracks that still need a tempo from the user.
+    Returns ``(recco, gsb, clips, api_key)``, or None if the run was stopped.
     """
-    p = run.params
-
-    def emit(kind: str, message: str, **data) -> None:
-        run.emit({"kind": kind, "message": message, **data})
-
-    entries = tracklist.parse_tracklist(p.text)
-    emit("search", "Looking up {} track(s) on Spotify...".format(len(entries)))
-    resolved, skipped = tracklist.resolve_tracklist(
-        _spotify_client(), entries, emit=emit, should_stop=run.should_stop, known=p.known)
-    if run.should_stop():
-        return
-    tracks = [{"line": label, "id": track_id} for track_id, label in resolved]
-
     api_key = os.environ.get("GETSONGBPM_API_KEY")
     store = _tempo_store()
     loaded = tempo_store.preload(store, tracks, _tempo_cache)
@@ -204,7 +196,57 @@ def reorder_executor(run: Run) -> None:
         except Exception as exc:  # noqa: BLE001 -- saving is a bonus; don't fail the reorder
             emit("error", "Couldn't save tempo lookups ({})".format(type(exc).__name__))
     if run.should_stop():
+        return None
+    return recco, gsb, clips, api_key
+
+
+def table_executor(run: Run) -> None:
+    """A playlist's tracks in order with BPM and Camelot key, as copyable text.
+
+    Changes nothing on Spotify. The final "table" event carries the rows and the
+    plain-text table; tempos/keys the user typed in are used and labelled.
+    """
+    p = run.params
+
+    def emit(kind: str, message: str, **data) -> None:
+        run.emit({"kind": kind, "message": message, **data})
+
+    name, tracks = tracklist.fetch_playlist(_spotify_client(), tracklist.parse_playlist_id(p.link))
+    emit("search", 'Getting BPM and key for {} track(s) from "{}"...'.format(len(tracks), name))
+    found = _tempos_for(run, tracks, emit)
+    if found is None:
         return
+    recco, gsb, clips, _api_key = found
+    rows = reorder.table_rows(tracks, recco, gsb, clips, tempos=p.tempos, keys=p.keys)
+    missing_key = sum(r["key"] == "?" for r in rows)
+    emit("table", '\nBPM and key for "{}": {} track(s), {} without a key.'.format(
+        name, len(rows), missing_key),
+         name=name, rows=rows, text="\n".join(reorder.format_table(rows)))
+
+
+def reorder_executor(run: Run) -> None:
+    """Look a track list up, get tempos, and emit the list in its new order.
+
+    Changes nothing on Spotify. The final "reorder" event carries the new text
+    for the Track list box and the tracks that still need a tempo from the user.
+    """
+    p = run.params
+
+    def emit(kind: str, message: str, **data) -> None:
+        run.emit({"kind": kind, "message": message, **data})
+
+    entries = tracklist.parse_tracklist(p.text)
+    emit("search", "Looking up {} track(s) on Spotify...".format(len(entries)))
+    resolved, skipped = tracklist.resolve_tracklist(
+        _spotify_client(), entries, emit=emit, should_stop=run.should_stop, known=p.known)
+    if run.should_stop():
+        return
+    tracks = [{"line": label, "id": track_id} for track_id, label in resolved]
+
+    found = _tempos_for(run, tracks, emit)
+    if found is None:
+        return
+    recco, gsb, clips, api_key = found
 
     for line, text in (p.keys or {}).items():
         if text.strip() and reorder.parse_key(text) is None:
@@ -302,6 +344,14 @@ def start_reorder(params: ReorderParams):
     if not tracklist.parse_tracklist(params.text):
         raise HTTPException(status_code=400, detail="The track list is empty.")
     run = manager.start(params, executor=reorder_executor)
+    return {"run_id": run.id, "status": run.status}
+
+
+@app.post("/api/playlist-table")
+def start_playlist_table(params: TableParams):
+    if tracklist.parse_playlist_id(params.link) is None:
+        raise HTTPException(status_code=400, detail="That doesn't look like a Spotify playlist link.")
+    run = manager.start(params, executor=table_executor)
     return {"run_id": run.id, "status": run.status}
 
 

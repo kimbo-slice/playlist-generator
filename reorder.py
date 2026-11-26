@@ -267,19 +267,48 @@ def camelot(key: Optional[int], mode: Optional[int]) -> str:
     return "{}B".format((fifths + 7) % 12 + 1) if mode == 1 else "{}A".format((fifths + 4) % 12 + 1)
 
 
-def table(tracks: list[dict], recco: dict, gsb: dict, clips: dict, log=print) -> None:
-    """Every track in its current order with BPM (as measured, not folded), Camelot key and source."""
-    log("{:>3}  {:<60} {:>5}  {:<4}  {}".format("#", "track", "BPM", "key", "source"))
+def table_rows(tracks: list[dict], recco: dict, gsb: dict, clips: dict,
+               tempos: Optional[dict] = None, keys: Optional[dict] = None) -> list[dict]:
+    """Every track in its current order: BPM (as measured, not folded), Camelot key, source.
+
+    ``tempos`` / ``keys`` are ones the user typed in (by line, like :func:`plan`);
+    they win, and the source says so.
+    """
+    your_bpm = {line_key(line): bpm for line, bpm in (tempos or {}).items()}
+    your_key = {line_key(line): parse_key(text) for line, text in (keys or {}).items()}
+    rows = []
     for number, track in enumerate(tracks, 1):
         r, g, c = recco.get(track.get("id")), gsb.get(track["line"]), clips.get(track["line"])
         r_bpm, g_bpm, c_bpm = ((x or {}).get("bpm") for x in (r, g, c))
         bpm = r_bpm or g_bpm or c_bpm
         source = ("both" if r_bpm and g_bpm else "reccobeats" if r_bpm else "getsongbpm" if g_bpm
                   else "preview clip" if c_bpm else "none")
+        if your_bpm.get(line_key(track["line"])):
+            bpm, source = float(your_bpm[line_key(track["line"])]), "your tempo"
         features = tempo_sources.best_features(r, g) or {}
-        log("{:>3}  {:<60.60} {:>5}  {:<4}  {}".format(
-            number, track["line"], "{:.0f}".format(bpm) if bpm else "?",
-            camelot(features.get("key"), features.get("mode")), source))
+        key = camelot(features.get("key"), features.get("mode"))
+        if your_key.get(line_key(track["line"])):
+            key = camelot(*your_key[line_key(track["line"])])
+            source += ", your key"
+        rows.append({"n": number, "line": track["line"], "bpm": round(bpm) if bpm else None,
+                     "key": key, "source": source})
+    return rows
+
+
+def format_table(rows: list[dict]) -> list[str]:
+    """``table_rows`` as aligned plain-text lines (a header, then one per track)."""
+    width = max([len("track")] + [len(r["line"]) for r in rows])
+    lines = ["{:>3}  {:<{w}}  {:>4}  {:<4}  {}".format("#", "track", "BPM", "key", "source", w=width)]
+    for r in rows:
+        lines.append("{:>3}  {:<{w}}  {:>4}  {:<4}  {}".format(
+            r["n"], r["line"], r["bpm"] if r["bpm"] else "?", r["key"], r["source"], w=width))
+    return lines
+
+
+def table(tracks: list[dict], recco: dict, gsb: dict, clips: dict, log=print) -> None:
+    """Print :func:`table_rows` (for ``reorder.py --table``)."""
+    for text in format_table(table_rows(tracks, recco, gsb, clips)):
+        log(text)
 
 
 def load_tracks(sp, source: str, log=print) -> tuple[str, list[dict]]:

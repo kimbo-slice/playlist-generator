@@ -68,6 +68,12 @@
   #needs .actions { display:flex; gap:10px; align-items:center; margin-top:10px; }
   #needs .actions span { color:var(--muted); font-size:12px; }
   #needs h3.keys { margin-top:14px; }
+  #bpmTable { padding:12px 20px; border-bottom:1px solid var(--line); background:var(--panel); }
+  #bpmTable .table-head { display:flex; align-items:center; gap:12px; margin-bottom:8px; }
+  #bpmTable h3 { margin:0; font-size:13px; flex:1; }
+  #bpmTable #copyNote { color:var(--muted); font-size:12px; }
+  #bpmTableText { margin:0; max-height:320px; overflow:auto; font-size:12px; line-height:1.5;
+                  white-space:pre; }
   #needs input.key { width:110px; }
   #keyRows { max-height:260px; overflow-y:auto; }
   aside { border-left:1px solid var(--line); background:var(--panel); padding:14px;
@@ -131,6 +137,7 @@
       <input type="text" id="sourceLink" placeholder="Paste a Spotify playlist link">
     </div>
     <button id="loadList" class="secondary">Load tracks</button>
+    <button id="loadTable" class="secondary" title="Load the tracks, plus a copyable table of each track's BPM and key. Changes nothing on Spotify">Load with BPM + key</button>
   </div>
   <div class="field grow">
     <label for="tracks" title="Artist - Title works too; numbering and blank lines are ignored">Tracks, one per line, in the order you want</label>
@@ -143,6 +150,15 @@
   <button id="createList" class="primary go">▶ Create playlist</button>
   <button id="checkList" class="secondary go" title="Look the tracks up without creating a playlist">Check only</button>
   <button id="reorderList" class="secondary go" title="Put the tracks in an order that flows by tempo and key. Changes only the box above, nothing on Spotify">Reorder by tempo + key</button>
+</div>
+
+<div id="bpmTable" hidden>
+  <div class="table-head">
+    <h3 id="bpmTableTitle"></h3>
+    <button id="copyTable" class="secondary">Copy table</button>
+    <span id="copyNote"></span>
+  </div>
+  <pre id="bpmTableText"></pre>
 </div>
 
 <div id="needs" hidden>
@@ -262,6 +278,7 @@ async function poll() {
       else if (!playerMounted) renderPlayer("warming");
     }
     if (ev.kind === "reorder") showReorder(ev);
+    if (ev.kind === "table") showTable(ev);
     // A new add OR a duplicate both mean the playlist has at least one track.
     if (ev.kind === "added" || ev.kind === "duplicate") mountPlayer();
     if (ev.kind === "done") { done = true; setStatus(ev.status || "complete"); }
@@ -431,10 +448,38 @@ function forgetTempos() {
   $("temposNote").textContent = "Cleared. Reorder again to see the effect.";
 }
 
+// Load the tracks into the box, then build a BPM + key table for them (nothing on Spotify changes).
+async function loadWithTable() {
+  if (!(await loadPlaylist())) return;
+  collectTempos();
+  $("bpmTable").hidden = true;
+  await begin("/api/playlist-table",
+              {link: $("sourceLink").value.trim(), tempos: myTempos, keys: myKeys}, "noPlaylist");
+}
+
+function showTable(ev) {
+  $("bpmTableTitle").textContent = ev.name + ": BPM and Camelot key, in playlist order";
+  $("bpmTableText").textContent = ev.text;
+  $("copyNote").textContent = "";
+  $("bpmTable").hidden = false;
+}
+
+async function copyTable() {
+  const text = $("bpmTableText").textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    $("copyNote").textContent = "Copied.";
+  } catch (err) {   // no clipboard access: select it so Cmd-C works
+    const range = document.createRange(); range.selectNodeContents($("bpmTableText"));
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    $("copyNote").textContent = "Selected -- press Cmd-C to copy.";
+  }
+}
+
 // Pull an existing playlist's tracks into the box (appended, never overwriting).
 async function loadPlaylist() {
   const link = $("sourceLink").value.trim();
-  if (!link) { alert("Paste a playlist link first."); return; }
+  if (!link) { alert("Paste a playlist link first."); return false; }
   $("loadList").disabled = true;
   try {
     const r = await fetch("/api/playlist-tracks", {
@@ -443,7 +488,7 @@ async function loadPlaylist() {
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
       line({kind:"error", message:"Could not load that playlist: " + (data.detail || r.status)});
-      return;
+      return false;
     }
     data.tracks.forEach((t) => { if (t.id) known[t.line] = t.id; });
     const box = $("tracks");
@@ -451,8 +496,10 @@ async function loadPlaylist() {
     box.value = (existing ? existing + "\n" : "") + data.tracks.map((t) => t.line).join("\n");
     line({kind:"summary", message:"Loaded " + data.tracks.length + " track(s) from \""
                                    + data.name + "\" into the box. Reorder them, then create."});
+    return true;
   } catch (err) {
     line({kind:"error", message:"Could not load that playlist: " + err});
+    return false;
   } finally {
     $("loadList").disabled = false;
   }
@@ -478,6 +525,8 @@ $("reorderList").onclick = startReorder;
 $("applyTempos").onclick = startReorder;
 $("undoReorder").onclick = undoReorder;
 $("forgetTempos").onclick = forgetTempos;
+$("loadTable").onclick = loadWithTable;
+$("copyTable").onclick = copyTable;
 $("loadList").onclick = loadPlaylist;
 $("sourceLink").addEventListener("keydown", (e) => { if (e.key === "Enter") loadPlaylist(); });
 $("modeSearch").onclick = () => setMode("search");

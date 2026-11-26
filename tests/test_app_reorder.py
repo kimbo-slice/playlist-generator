@@ -86,6 +86,35 @@ class ReorderEndpointTests(unittest.TestCase):
         self.assertNotIn("Fast - Band", result["no_key"])
         self.assertTrue(any(e["kind"] == "error" and "nonsense" in e["message"] for e in events))
 
+    PLAYLIST_ID = "37i9dQZF1DXcBWIGoYBM5M"
+
+    def table(self, **body):
+        self.sp.playlists[self.PLAYLIST_ID] = {"name": "set", "items": [
+            {"track": track(SLOW, "Slow", "Band")}, {"track": track(LOST, "Lost", "Band")},
+            {"track": track(FAST, "Fast", "Band")}]}
+        r = self.client.post("/api/playlist-table", json={
+            "link": "https://open.spotify.com/playlist/" + self.PLAYLIST_ID, **body})
+        self.assertEqual(r.status_code, 200)
+        events, data = drain(self.client)
+        self.assertEqual(data["status"], "complete")
+        return next(e for e in events if e["kind"] == "table")
+
+    def test_bpm_key_table_in_playlist_order(self):
+        result = self.table()
+        self.assertEqual([(r["line"], r["bpm"], r["source"]) for r in result["rows"]], [
+            ("Slow - Band", 160, "both"), ("Lost - Band", None, "none"), ("Fast - Band", 110, "reccobeats")])
+        self.assertIn("Slow - Band", result["text"].split("\n")[1])
+        self.assertEqual((self.sp.created, self.sp.added), ([], []))   # Spotify untouched
+
+    def test_table_uses_typed_tempos_and_keys(self):
+        result = self.table(tempos={"lost - band": 99}, keys={"lost - band": "C#m"})
+        lost = result["rows"][1]
+        self.assertEqual((lost["bpm"], lost["key"], lost["source"]), (99, "12A", "your tempo, your key"))
+
+    def test_table_needs_a_playlist_link(self):
+        r = self.client.post("/api/playlist-table", json={"link": "not a link"})
+        self.assertEqual(r.status_code, 400)
+
     def test_saved_lookups_survive_a_restart(self):
         self.reorder()
         calls = (self.recco.call_count, self.gsb.call_count)
