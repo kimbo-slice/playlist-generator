@@ -190,7 +190,8 @@ def lyric_fingerprint(lyrics: Optional[str]) -> Optional[str]:
 
 # Console verdicts for a song with no lyric text, by why it's empty.
 _EMPTY_VERDICTS = {"none": "no lyrics", "instrumental": "instrumental",
-                   "not_found": "not found", "unchecked": "couldn't check"}
+                   "not_found": "not found", "unchecked": "couldn't check",
+                   "genius_only": "on Genius, not readable"}
 
 LRCLIB_RECHECK_DAYS = 30   # after LRCLIB has nothing for a song, wait this long before asking again
 
@@ -709,6 +710,10 @@ class PlaylistBuilder:
                               title=title, artist=artist)
                     continue
                 lyrics = self.cached_lyrics(title, artist, url=result["url"])
+                if (not lyrics and self.genius_blocked and self.lyrics_status == "not_found"
+                        and result.get("lyrics_state") == "complete"):
+                    # Genius has the full lyrics; it just won't serve them to this app.
+                    self.lyrics_status = "genius_only"
                 if not self.evaluate_match(title, artist, lyrics):
                     continue
                 track_id, reason = self.resolve_spotify_track(title, artist)

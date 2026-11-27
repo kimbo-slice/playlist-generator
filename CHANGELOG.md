@@ -1,5 +1,16 @@
 # Changelog
 
+## "On Genius, not readable"
+- In the Genius search stage, a song Genius has full lyrics for but won't serve
+  (the 403 block), and that LRCLIB doesn't have, is now labelled
+  `on Genius, not readable` instead of `not found`. Uses the lyric status that
+  comes with Genius's search results, so it costs no extra requests. Songs Genius
+  lists as unreleased, and songs LRCLIB has as instrumental, keep their old labels.
+- Live (2026-11-27, "eyeball", 4 paced official-API search calls): of the 33 Genius
+  results the run called `not found`, Genius has complete lyrics for 32 and lists 1
+  as unreleased. That's about half of the songs the Genius stage checked.
+- +6 offline tests (264 total, passing with the network blocked).
+
 ## Private playlists, "just the bangers"
 - New playlists (lyric search and track list) are created **private**, with the
   description "just the bangers" (`PLAYLIST_DESCRIPTION`).

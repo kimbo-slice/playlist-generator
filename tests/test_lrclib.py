@@ -342,5 +342,63 @@ class EmptyVerdictTests(unittest.TestCase):
         self.assertEqual(self.verdict(FakeGenius({}), mock.Mock(return_value="x x x")), "MATCH")
 
 
+
+class BlockedGenius:
+    """Genius whose search answers but whose lyric pages are refused (403)."""
+
+    def __init__(self, lyrics_state):
+        self.lyrics_state = lyrics_state
+
+    def search_songs(self, query, per_page=5, page=1):
+        if page > 1:
+            return {"hits": []}
+        return {"hits": [{"result": {"url": "https://genius.example/song", "title": "Song",
+                                     "primary_artist": {"name": "Band"},
+                                     "lyrics_state": self.lyrics_state}}]}
+
+    def lyrics(self, song_url):
+        raise Forbidden("403 Client Error: Forbidden")
+
+
+class GeniusOnlyVerdictTests(unittest.TestCase):
+    """A Genius search result Genius has full lyrics for, but won't serve, says so."""
+
+    def setUp(self):
+        patcher = mock.patch.object(gp.time, "sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def verdict(self, lyrics_state, backup, store=None):
+        events = []
+        b = gp.PlaylistBuilder(sp=None, genius=BlockedGenius(lyrics_state), searches=["x"],
+                               threshold=3.0, lyric_store=store, lyrics_fallback=backup,
+                               on_event=events.append)
+        b.from_genius("x")
+        return [e for e in events if e["kind"] == "evaluate"][-1]["verdict"]
+
+    def test_complete_on_genius_but_not_on_lrclib(self):
+        self.assertEqual(self.verdict("complete", mock.Mock(return_value=None)),
+                         "on Genius, not readable")
+
+    def test_remembered_lrclib_miss_gets_the_same_label(self):
+        store = InMemoryLyricStore()
+        store.note_lrclib_miss("song\x1fband", "Song", "Band")
+        backup = mock.Mock()
+        self.assertEqual(self.verdict("complete", backup, store), "on Genius, not readable")
+        backup.assert_not_called()
+
+    def test_unreleased_on_genius_is_plain_not_found(self):
+        self.assertEqual(self.verdict("unreleased", mock.Mock(return_value=None)), "not found")
+
+    def test_no_lyric_state_is_plain_not_found(self):
+        self.assertEqual(self.verdict(None, mock.Mock(return_value=None)), "not found")
+
+    def test_lrclib_instrumental_stays_instrumental(self):
+        self.assertEqual(self.verdict("complete", mock.Mock(return_value="")), "instrumental")
+
+    def test_lrclib_lyrics_are_scored_as_usual(self):
+        self.assertEqual(self.verdict("complete", mock.Mock(return_value="y y y")), "below")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
