@@ -47,7 +47,11 @@ adds a second tempo and key source when reordering.
 
 ### 3. Start the app
 
-    python3 -m uvicorn app:app --port 8000
+    caffeinate -i python3 -m uvicorn app:app --port 8000
+
+`caffeinate -i` (built into macOS) keeps the Mac from going to sleep while the
+app is running. A long search can run for an hour or more, and sleep cuts the
+app's connections and ends the run. On other systems, leave it off.
 
 Then open **http://127.0.0.1:8000**. The first time the app talks to Spotify, a
 browser window asks you to log in, and the app remembers the login after that.
