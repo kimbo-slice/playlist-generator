@@ -25,7 +25,8 @@ import sys
 from typing import Callable, Optional
 
 from generate_playlist import (
-    PlaylistBuilder, build_spotify_client, is_confident_match, normalize_text,
+    PLAYLIST_DESCRIPTION, PlaylistBuilder, build_spotify_client, is_confident_match,
+    normalize_text,
 )
 
 BATCH_SIZE = 100  # Spotify's per-request limit for playlist items
@@ -203,14 +204,14 @@ def write_playlist(sp, track_ids: list[str], title: Optional[str] = None,
                    playlist_id: Optional[str] = None, replace: bool = False) -> str:
     """Write tracks in order; return the playlist id.
 
-    No ``playlist_id`` -> create a new public playlist named ``title``.
+    No ``playlist_id`` -> create a new private playlist named ``title``.
     With ``playlist_id`` -> append, or overwrite its contents when ``replace``.
     """
     remaining = list(track_ids)
     if playlist_id is None:
         playlist_id = sp.user_playlist_create(
-            sp.me()["id"], title, public=True,
-            description="Ordered playlist built from a track list",
+            sp.me()["id"], title, public=False,
+            description=PLAYLIST_DESCRIPTION,
         )["id"]
     elif replace:
         sp.playlist_replace_items(playlist_id, remaining[:BATCH_SIZE])

@@ -1,5 +1,17 @@
 # Changelog
 
+## Private playlists, "just the bangers"
+- New playlists (lyric search and track list) are created **private**, with the
+  description "just the bangers" (`PLAYLIST_DESCRIPTION`).
+- The app now asks Spotify for permission to create and read private playlists,
+  so Spotify asks you to log in once more after updating.
+- A lyric search adds to an existing playlist of the same name whether it's
+  public or private. It looks through all of your playlists (it used to stop at
+  your 50 most recent) and only ones you own (not ones you follow).
+- Adding to an existing playlist now reads all of its songs to skip duplicates
+  (it used to read only the first 100).
+- +6 offline tests (258 total, passing with the network blocked).
+
 ## Load with BPM + key
 - New **Load with BPM + key** button in the Track list tab: loads a playlist's
   tracks into the box as usual, and shows a table of each track's BPM, Camelot

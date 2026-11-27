@@ -754,7 +754,9 @@ def build_spotify_client():
     from spotipy.oauth2 import SpotifyOAuth
 
     print("Authenticating with Spotify")
-    scope = "playlist-modify-public"
+    # Private playlists need the -private scopes (to create them, and to find
+    # them again by name). Changing scopes makes Spotify ask to log in once more.
+    scope = "playlist-modify-public playlist-modify-private playlist-read-private"
     # requests_timeout bounds any single call (no indefinite hangs); retries
     # kept modest so a rate-limited call doesn't block Stop for too long.
     return spotipy.Spotify(
@@ -781,12 +783,17 @@ def build_genius_client():
 
 
 def _seed_from_playlist_tracks(sp, builder: "PlaylistBuilder", playlist_id: str) -> None:
-    """Record the tracks already in a playlist so we don't re-add them."""
-    tracks = sp.playlist_tracks(playlist_id)
-    for item in tracks["items"]:
-        track = item.get("track") or {}
-        artists = track.get("artists") or [{}]
-        builder.register(track.get("id"), track.get("name", ""), artists[0].get("name", ""))
+    """Record the tracks already in a playlist so we don't re-add them (every page, not just 100)."""
+    page = sp.playlist_tracks(playlist_id)
+    while page:
+        for item in page.get("items") or []:
+            track = item.get("track") or {}
+            artists = track.get("artists") or [{}]
+            builder.register(track.get("id"), track.get("name", ""), artists[0].get("name", ""))
+        page = sp.next(page) if page.get("next") else None
+
+
+PLAYLIST_DESCRIPTION = "just the bangers"   # on every playlist the app creates
 
 
 def resolve_playlist(sp, builder: "PlaylistBuilder", args) -> str:
@@ -801,21 +808,41 @@ def resolve_playlist(sp, builder: "PlaylistBuilder", args) -> str:
             print("Could not find playlist {}; creating one instead".format(args.playlistId))
 
     title = args.title or args.query
-    # Reuse an existing public playlist of the same name if there is one.
-    for playlist in sp.current_user_playlists()["items"]:
-        if playlist["public"] and playlist["name"] == title:
-            print("Public playlist '{}' already exists -- adding to it".format(title))
-            _seed_from_playlist_tracks(sp, builder, playlist["id"])
-            return playlist["id"]
+    # Reuse a playlist of yours with the same name if there is one (public or private).
+    existing = find_own_playlist(sp, title)
+    if existing is not None:
+        print("Playlist '{}' already exists -- adding to it".format(title))
+        _seed_from_playlist_tracks(sp, builder, existing)
+        return existing
 
     print("Creating playlist '{}' for search term '{}'".format(title, args.query))
     response = sp.user_playlist_create(
         sp.me()["id"],
         title,
-        public=True,
-        description="Smart playlist supplied by beast infection",
+        public=False,
+        description=PLAYLIST_DESCRIPTION,
     )
     return response["id"]
+
+
+def find_own_playlist(sp, name: str) -> Optional[str]:
+    """The id of a playlist *you own* named ``name`` (public or private), or None.
+
+    Looks through all of your playlists, not just the first page of 50, and
+    skips ones you only follow (they can't be added to).
+    """
+    me = sp.me()["id"]
+    offset = 0
+    while True:
+        page = sp.current_user_playlists(limit=50, offset=offset)
+        items = page.get("items") or []
+        for playlist in items:
+            if playlist and playlist.get("name") == name and \
+                    (playlist.get("owner") or {}).get("id") == me:
+                return playlist["id"]
+        if not items or not page.get("next"):
+            return None
+        offset += len(items)
 
 
 # --------------------------------------------------------------------------- #

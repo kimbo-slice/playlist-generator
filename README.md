@@ -52,6 +52,9 @@ adds a second tempo and key source when reordering.
 Then open **http://127.0.0.1:8000**. The first time the app talks to Spotify, a
 browser window asks you to log in, and the app remembers the login after that.
 
+Playlists the app creates are **private**, with the description "just the
+bangers". Make one public from Spotify whenever you like.
+
 ## Using the app
 
 The app has two tabs. Both share the console (live progress, one line per song),
@@ -66,8 +69,8 @@ Builds a playlist from songs whose lyrics use your word.
 - **Search terms** -- one word or phrase, or several separated by commas
   (`kristen, kristin`). A song counts if all the terms together make up enough of
   its lyrics.
-- **Playlist title** -- defaults to the search term. If you already have a public
-  playlist with that name, songs are added to it, and songs already in it are skipped.
+- **Playlist title** -- defaults to the search term. If you already have a playlist
+  with that name, songs are added to it, and songs already in it are skipped.
 - **Threshold %** -- how much of the lyrics (by characters) the terms must make up.
   The default of 3% means the word really is a theme of the song, not a passing
   mention.
