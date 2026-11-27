@@ -71,6 +71,37 @@ about to reach something real (a preview-clip download; the real database), and
 both were fixed before shipping. A plain run like the command above has no
 cut-off.
 
+Why that's easy to get wrong: no test says "go online". Tests run the app's real
+code with fakes plugged in, and they stay offline only while every path through
+that code ends at a fake. New code adds new ways out: the preview-clip download
+came from a fallback added after the test was written. So does the environment:
+`DATABASE_URL` in the shell made the app's reorder tests open a real database
+connection. Staying offline depends on the whole app, not on how any one test is
+written, which is why a cut-off beats being careful.
+
+## Checking the tests
+
+A new test that has never been seen to fail could be passing for the wrong reason.
+The check is: take the change back out, run the test and watch it fail, then put
+the change back. It's done once. After that the test stays in the suite and keeps
+guarding.
+
+It's worth doing when:
+
+- the expected answer is also what the app says when nothing happens (a default,
+  like "not found");
+- the test needs fakes or setup to reach the code;
+- it's a regression test for a bug (it has to fail on the buggy code).
+
+It isn't needed when the expected result can only come from the new code.
+
+Example: the "on Genius, not readable" label (November 2026). With the change taken
+out, the two tests expecting the new label failed. The four expecting the old labels
+("not found", "instrumental") passed either way, which is their job: making sure
+those labels don't change. The new label appears only on the blocked-Genius path, so
+the first two passing also shows the fake reaches that path, the same path the other
+four are meant to guard.
+
 ## Live checks
 
 When real answers are needed, they come from small one-off scripts run against
@@ -85,3 +116,8 @@ apostrophe fix, clip tempo and key accuracy).
 - Should the page's buttons get automated tests, or are hand checks enough for a
   personal tool?
 - Should the offline cut-off become a permanent part of the suite?
+- Should mutation testing (e.g. `mutmut`) run now and then? It plants small
+  deliberate bugs and reports any that no test catches.
+- Claude writes most of the code and the tests here, so the tests mostly confirm
+  what the code does. Which tests should be written or reviewed separately, against
+  what Kim intended?
