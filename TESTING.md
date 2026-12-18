@@ -9,7 +9,7 @@ Run the suite:
 
 ## What the tests are
 
-293 tests in 19 files, of three kinds.
+296 tests in 19 files, of three kinds.
 
 ### 1. Pure logic -- no outside services at all (~95 tests)
 
@@ -32,7 +32,7 @@ then switch to LRCLIB" behavior.
 
 | File | Tests | Covers |
 |---|---|---|
-| `test_lrclib.py` | 41 | LRCLIB backup, Genius refusals, "not found" labels |
+| `test_lrclib.py` | 44 | LRCLIB backup, Genius refusals, "not found" labels |
 | `test_tracklist.py` | 37 | Track list -> playlist |
 | `test_tempo_sources.py` | 18 | Reading ReccoBeats / GetSongBPM answers |
 | `test_resolver.py` | 14 | Finding a Genius song on Spotify |

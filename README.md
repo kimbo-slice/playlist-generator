@@ -95,6 +95,7 @@ found so far. Each song's line in the console says what happened:
 | `MATCH` | Clears the threshold, added to the playlist |
 | `below` | Has lyrics, but uses the word too little |
 | `not found` | No lyrics source has this song |
+| `not found, checked recently` | Same, from a check in the last 30 days (LRCLIB isn't asked again yet) |
 | `on Genius, not readable` | Genius has the lyrics but won't let the app read them, and LRCLIB doesn't have them |
 | `instrumental` | The song has no lyrics |
 | `no lyrics` | The song exists but has no lyrics posted |

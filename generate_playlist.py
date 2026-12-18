@@ -191,7 +191,8 @@ def lyric_fingerprint(lyrics: Optional[str]) -> Optional[str]:
 # Console verdicts for a song with no lyric text, by why it's empty.
 _EMPTY_VERDICTS = {"none": "no lyrics", "instrumental": "instrumental",
                    "not_found": "not found", "unchecked": "couldn't check",
-                   "genius_only": "on Genius, not readable"}
+                   "genius_only": "on Genius, not readable",
+                   "not_found_recent": "not found, checked recently"}
 
 LRCLIB_RECHECK_DAYS = 30   # after LRCLIB has nothing for a song, wait this long before asking again
 
@@ -513,8 +514,7 @@ class PlaylistBuilder:
         store = self.lyric_store
         record = store.get(key) if store is not None else None
         if record is not None and record.get("has_lyrics") is not None:
-            self.emit("cache", "cache hit: {} - {}".format(title, artist),
-                      title=title, artist=artist)
+            # Saved: nothing is fetched. No line of its own; the verdict line follows.
             self.lyrics_status = "found" if record.get("has_lyrics") else "none"
             return record.get("lyrics") or ""
         skip_lrclib = self._lrclib_missed_recently(record)
@@ -527,10 +527,9 @@ class PlaylistBuilder:
             definite = not self._last_fetch_error
             status = self._genius_status
         if not lyrics and self.lyrics_fallback is not None and skip_lrclib:
+            # Remembered miss: LRCLIB isn't asked again; the verdict line says so.
             if status != "none":
-                status = "not_found"
-            self.emit("cache", "LRCLIB had nothing recently, not asking again: {} - {}".format(
-                title, artist), title=title, artist=artist)
+                status = "not_found_recent"
         elif not lyrics and self.lyrics_fallback is not None:
             try:
                 backup = self.lyrics_fallback(title, artist)
@@ -778,7 +777,7 @@ class PlaylistBuilder:
                               title=title, artist=artist)
                     continue
                 lyrics = self.cached_lyrics(title, artist, url=result["url"])
-                if (not lyrics and self.genius_blocked and self.lyrics_status == "not_found"
+                if (not lyrics and self.genius_blocked and self.lyrics_status in ("not_found", "not_found_recent")
                         and result.get("lyrics_state") == "complete"):
                     # Genius has the full lyrics; it just won't serve them to this app.
                     self.lyrics_status = "genius_only"

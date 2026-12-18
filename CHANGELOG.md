@@ -1,5 +1,12 @@
 # Changelog
 
+## One console line per song
+- Saved lyrics no longer print a separate "cache hit" line, and a song LRCLIB
+  missed in the last 30 days no longer prints "LRCLIB had nothing recently";
+  its verdict says `not found, checked recently` instead. Long runs (like 814
+  pasted songs) were half repeat lines.
+- +3 offline tests (296 total); the two for the change fail on the old code.
+
 ## Fix: Search titles follows Spotify's current search rules
 - Spotify's documented maximum is now 10 results per search request (since Feb
   2026), so Search titles asks for 10 at a time, 0.3 s apart. A full 1,000 takes

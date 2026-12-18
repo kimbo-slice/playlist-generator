@@ -400,5 +400,44 @@ class GeniusOnlyVerdictTests(unittest.TestCase):
         self.assertEqual(self.verdict("complete", mock.Mock(return_value="y y y")), "below")
 
 
+
+class OneLinePerSongTests(unittest.TestCase):
+    """Each song gets one console line; saved or remembered answers don't add a second."""
+
+    def setUp(self):
+        patcher = mock.patch.object(gp.time, "sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_one(self, store, backup):
+        events = []
+        b = gp.PlaylistBuilder(sp=None, genius=FakeGenius({}, blocked=True), searches=["x"],
+                               threshold=3.0, lyric_store=store, lyrics_fallback=backup,
+                               on_event=events.append)
+        b.evaluate_match("Song", "Band", b.cached_lyrics("Song", "Band"))
+        return events
+
+    def test_remembered_miss_is_one_line_saying_so(self):
+        store = InMemoryLyricStore()
+        store.note_lrclib_miss("song\x1fband", "Song", "Band")
+        backup = mock.Mock()
+        events = self.run_one(store, backup)
+        backup.assert_not_called()
+        self.assertEqual([e["kind"] for e in events if e["kind"] != "error"], ["evaluate"])
+        self.assertEqual(events[-1]["verdict"], "not found, checked recently")
+
+    def test_saved_lyrics_are_one_line(self):
+        store = InMemoryLyricStore()
+        store.put({"song_key": "song\x1fband", "title": "Song", "artist": "Band",
+                   "lyrics": "x x x", "has_lyrics": True})
+        events = self.run_one(store, mock.Mock())
+        self.assertEqual([e["kind"] for e in events], ["evaluate"])
+        self.assertEqual(events[-1]["verdict"], "MATCH")
+
+    def test_a_fresh_miss_still_says_plain_not_found(self):
+        events = self.run_one(InMemoryLyricStore(), mock.Mock(return_value=None))
+        self.assertEqual(events[-1]["verdict"], "not found")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
