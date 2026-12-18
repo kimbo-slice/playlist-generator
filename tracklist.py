@@ -11,8 +11,9 @@ order only has to produce a list.
     python3 tracklist.py --dry-run tracks.txt             # resolve only
 
 Line format is forgiving: "Artist - Title" also works (tried as a fallback),
-the artist is optional, numbering/bullets are ignored, and blank lines or lines
-starting with "#" are skipped.
+the artist is optional, numbering/bullets are ignored, and blank lines and
+comment lines ("#" followed by a space, or "#" alone; markdown headings count)
+are skipped. A title that starts with "#", like "#5 (Go Bang!)", is kept.
 
 The web UI drives the same ``run()`` with its own ``emit`` / ``should_stop``.
 """
@@ -25,8 +26,8 @@ import sys
 from typing import Callable, Optional
 
 from generate_playlist import (
-    PLAYLIST_DESCRIPTION, PlaylistBuilder, build_spotify_client, is_confident_match,
-    normalize_text,
+    PLAYLIST_DESCRIPTION, PlaylistBuilder, TrackMatch, _match_rank, build_spotify_client,
+    is_confident_match, normalize_text,
 )
 
 BATCH_SIZE = 100  # Spotify's per-request limit for playlist items
@@ -34,6 +35,7 @@ BATCH_SIZE = 100  # Spotify's per-request limit for playlist items
 _LEADING_MARKER_RE = re.compile(r"^(?:\d+[.)]\s+|[-*•]\s+)")
 _FANCY_DASH_RE = re.compile(r"\s+[–—]\s+")
 _SPOTIFY_ID_RE = re.compile(r"^[A-Za-z0-9]{22}$")
+_COMMENT_RE = re.compile(r"^#+(?:\s|$)")  # "# note", "## Heading", "#" -- not "#5 (Go Bang!)"
 _PLAYLIST_LINK_RE = re.compile(r"playlist[/:]([A-Za-z0-9]{22})")
 
 
@@ -55,7 +57,7 @@ def parse_tracklist(text: str) -> list[tuple[str, str]]:
     entries = []
     for raw in text.splitlines():
         line = raw.strip()
-        if not line or line.startswith("#"):
+        if not line or _COMMENT_RE.match(line):
             continue
         line = _LEADING_MARKER_RE.sub("", line)
         line = _FANCY_DASH_RE.sub(" - ", line)
@@ -130,17 +132,21 @@ def _known_ids(known: Optional[dict]) -> dict:
     return ids
 
 
-def _resolve_title_only(sp, title: str) -> tuple[Optional[str], Optional[str], Optional[str]]:
-    """No artist given: take the first result whose title really matches."""
+def _resolve_title_only(sp, title: str) -> TrackMatch:
+    """No artist given: the result whose title really matches, exact version first."""
     try:
         result = sp.search(q="track:{}".format(title), type="track", limit=10)
     except Exception:
-        return None, None, "search_error"
+        return TrackMatch(reason="search_error")
+    best, best_rank = None, 3
     for item in result["tracks"]["items"]:
         artist = (item.get("artists") or [{}])[0].get("name")
         if is_confident_match(item.get("name"), artist, title, artist):
-            return item.get("id"), "{} - {}".format(item.get("name"), artist), None
-    return None, None, "not_found"
+            rank = _match_rank(item.get("name"), title)
+            if rank < best_rank:
+                best, best_rank = TrackMatch(item.get("id"), None, item.get("name") or "",
+                                             artist or "", rank == 0), rank
+    return best or TrackMatch(reason="not_found")
 
 
 def resolve_tracklist(sp, entries: list[tuple[str, str]],
@@ -155,7 +161,10 @@ def resolve_tracklist(sp, entries: list[tuple[str, str]],
     Returns ``(resolved, skipped)``: ``resolved`` is an ordered list of
     ``(track_id, label)``; ``skipped`` is a list of ``{"line", "reason"}`` where
     reason is not_found / no_confident_match / search_error / duplicate.
-    Emits a "found" or "miss" event per line.
+    Emits a "found" or "miss" event per line. When Spotify has the song but not
+    the version asked for (e.g. a remix instead of the "Original Mix"), the
+    closest version is used, labelled with its real title, and the "found" event
+    carries ``close=True`` so it can be checked by hand.
     """
     # Borrow the generator's verified resolver; no Genius or matching needed here.
     builder = PlaylistBuilder(sp=sp, genius=None, searches=[], threshold=0.0,
@@ -168,21 +177,27 @@ def resolve_tracklist(sp, entries: list[tuple[str, str]],
             break
         line = "{} - {}".format(title, artist) if artist else title
         label = line
-        reason = None
+        reason, match = None, None
         track_id = known_ids.get(_line_key(title, artist))
         if track_id is not None:
             pass  # exact track from the source playlist; nothing to look up
         elif artist:
-            track_id, reason = builder.resolve_spotify_track(title, artist)
-            if track_id is None and reason != "search_error":
+            match = builder.resolve_spotify_match(title, artist)
+            if match.track_id is None and match.reason != "search_error":
                 # Maybe it was written "Artist - Title".
-                swapped_id, _ = builder.resolve_spotify_track(artist, title)
-                if swapped_id is not None:
-                    track_id, reason = swapped_id, None
+                swapped = builder.resolve_spotify_match(artist, title)
+                if swapped.track_id is not None:
+                    match = swapped
                     label = "{} - {}".format(artist, title)
+            track_id, reason = match.track_id, match.reason
         else:
-            track_id, found_label, reason = _resolve_title_only(sp, title)
-            label = found_label or line
+            match = _resolve_title_only(sp, title)
+            track_id, reason = match.track_id, match.reason
+            if match.track_id is not None:
+                label = "{} - {}".format(match.name, match.artist)
+        close = match is not None and match.track_id is not None and not match.exact
+        if close:
+            label = "{} - {}".format(match.name, match.artist)
 
         if track_id is not None and track_id in seen:
             track_id, reason = None, "duplicate"
@@ -192,7 +207,11 @@ def resolve_tracklist(sp, entries: list[tuple[str, str]],
         else:
             seen.add(track_id)
             resolved.append((track_id, label))
-            emit("found", "  + {}".format(label), track_id=track_id)
+            if close:
+                emit("found", "  ~ {}  (closest match; you asked for: {})".format(label, line),
+                     track_id=track_id, close=True, requested=line)
+            else:
+                emit("found", "  + {}".format(label), track_id=track_id)
     return resolved, skipped
 
 
@@ -230,10 +249,17 @@ def run(sp, text: str, title: Optional[str] = None, playlist_id: Optional[str] =
     """Parse, resolve, and (unless dry_run or stopped) write. Returns a summary dict."""
     entries = parse_tracklist(text)
     emit("search", "Looking up {} track(s) on Spotify...".format(len(entries)))
-    resolved, skipped = resolve_tracklist(sp, entries, emit=emit, should_stop=should_stop,
-                                          known=known)
+    close = []
+
+    def counting_emit(kind, message, **data):
+        if data.get("close"):
+            close.append(data.get("requested"))
+        emit(kind, message, **data)
+
+    resolved, skipped = resolve_tracklist(sp, entries, emit=counting_emit,
+                                          should_stop=should_stop, known=known)
     summary = {"requested": len(entries), "resolved": len(resolved),
-               "skipped": skipped, "playlist_id": None}
+               "skipped": skipped, "close": close, "playlist_id": None}
 
     if should_stop():
         # A partial list would be a wrong playlist, so stopping writes nothing.
@@ -241,6 +267,9 @@ def run(sp, text: str, title: Optional[str] = None, playlist_id: Optional[str] =
         return summary
 
     emit("summary", "\n{} of {} found.".format(len(resolved), len(entries)))
+    if close:
+        emit("summary", "{} of them are the closest version Spotify has, not the exact one "
+                        "(marked ~ above). Worth a listen before sharing.".format(len(close)))
     if dry_run:
         emit("summary", "Check only -- no playlist was created or changed.")
     elif not resolved:

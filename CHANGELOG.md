@@ -1,5 +1,25 @@
 # Changelog
 
+## Track list: "#" titles and exact versions (Glamb Roast QA)
+- Lines starting with "#" were skipped as comments, so "#5 (Go Bang!) – Dinosaur
+  L" never got searched. Now only "#" followed by a space (or "#" alone, or a
+  markdown heading like "## Warm-up") is a comment.
+- The Spotify matcher ignored version details and took whatever Spotify listed
+  first: "Vitamin C - U.N.K.L.E. Mix" got the 2004 remaster, "La La Land -
+  Original Mix" got a 2026 re-work, and "Only Human" got the MPH Remix. Now the
+  exact version wins, then a plain version, then any other. Remasters, years,
+  "Original Mix" and featured artists count as the same recording. The first
+  search keeps the version words. Plain titles still take one search.
+- When Spotify only has a different version, the closest one is used, shown
+  with its real title and marked `~` ("closest match; you asked for ..."), and
+  the summary counts them. Check only shows the same marks.
+- Lyric search places its matches through the same matcher, so it gets the
+  exact-version preference too.
+- Not covered: two releases with the *same* title (a re-work named just "La La
+  Land") can't be told apart by name; track length would be the next signal.
+- +11 offline tests (273 total, passing with the network blocked). Checked by
+  running them against the old code: the 9 that test the fixes fail there.
+
 ## Lyric search no longer uses Spotify search
 - Spotify title search is gone as a way to find songs for lyric search (the
   checkbox, the `--spotify` / `--spotifyPage` flags and the engine). Songs come

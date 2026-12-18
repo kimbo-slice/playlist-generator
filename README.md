@@ -117,6 +117,10 @@ Turns a list of songs into a playlist, and can reorder it first.
   box's order.
 - **Check only** -- looks every track up on Spotify and reports what it can't
   find, without creating anything.
+- **Versions** -- a line that names a version (`La La Land - Original Mix - Green
+  Velvet`) gets that version, not a remix or re-work. When Spotify doesn't have
+  it, the closest version is used and marked `~` in the console, so you can
+  listen before sharing.
 - **Reorder by tempo + key** -- rearranges the box so the playlist flows: it starts
   from the slowest track and steps through nearby tempos and keys. It changes only
   the box, nothing on Spotify. Tracks whose tempo can't be found go to a

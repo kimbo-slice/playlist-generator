@@ -92,6 +92,15 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(tl.parse_tracklist("Hotdog – Simian Mobile Disco\nPocket"),
                          [("Hotdog", "Simian Mobile Disco"), ("Pocket", "")])
 
+    def test_title_starting_with_hash_is_kept(self):
+        # Found in Glamb Roast QA: "#5 (Go Bang!)" was skipped as a comment.
+        self.assertEqual(tl.parse_tracklist("#5 (Go Bang!) – Dinosaur L"),
+                         [("#5 (Go Bang!)", "Dinosaur L")])
+
+    def test_comment_lines_and_markdown_headings_are_skipped(self):
+        text = "# note to self\n## Block 2: warm-up\n#\nHotdog - Simian Mobile Disco"
+        self.assertEqual(tl.parse_tracklist(text), [("Hotdog", "Simian Mobile Disco")])
+
 
 class ResolveTests(unittest.TestCase):
     def test_preserves_input_order(self):
@@ -125,6 +134,88 @@ class ResolveTests(unittest.TestCase):
         resolved, skipped = tl.resolve_tracklist(sp, entries, emit=quiet)
         self.assertEqual(len(resolved), 1)
         self.assertEqual(skipped[0]["reason"], "duplicate")
+
+
+class RankedSpotify(FakeSpotify):
+    """Answers every search with the same results, in Spotify's order; records the queries."""
+
+    def __init__(self, results):
+        super().__init__([])
+        self.results, self.queries = results, []
+
+    def search(self, q, type="track", limit=10, offset=0):
+        self.searches += 1
+        self.queries.append(q)
+        return {"tracks": {"items": list(self.results)}}
+
+
+class VersionMatchTests(unittest.TestCase):
+    """The exact version wins over a remaster, remix or re-work (Glamb Roast QA, Dec 11-15)."""
+
+    def resolve(self, results, title, artist):
+        sp, events = RankedSpotify(results), []
+        resolved, _ = tl.resolve_tracklist(
+            sp, [(title, artist)], emit=lambda kind, msg, **data: events.append(data))
+        return sp, resolved, events
+
+    def test_named_mix_beats_a_remaster_listed_first(self):
+        _, resolved, events = self.resolve(
+            [track("remaster", "Vitamin C - 2004 Remaster", "CAN"),
+             track("unkle", "Vitamin C - U.N.K.L.E. Mix", "CAN")],
+            "Vitamin C - U.N.K.L.E. Mix", "CAN")
+        self.assertEqual(resolved[0][0], "unkle")
+        self.assertFalse(events[-1].get("close"))
+
+    def test_original_mix_beats_a_rework_listed_first(self):
+        _, resolved, _ = self.resolve(
+            [track("rework", "La La Land - MEDUZA, GENESI & ESSENTIA Rework", "Green Velvet"),
+             track("original", "La La Land - Original Mix", "Green Velvet")],
+            "La La Land - Original Mix", "Green Velvet")
+        self.assertEqual(resolved[0][0], "original")
+
+    def test_plain_title_beats_a_remix_listed_first(self):
+        _, resolved, _ = self.resolve(
+            [track("mph", "Only Human - MPH Remix", "KH"), track("plain", "Only Human", "KH")],
+            "Only Human", "KH")
+        self.assertEqual(resolved[0][0], "plain")
+
+    def test_missing_version_falls_back_to_closest_and_is_flagged(self):
+        _, resolved, events = self.resolve(
+            [track("remaster", "Vitamin C - 2004 Remaster", "CAN")],
+            "Vitamin C - U.N.K.L.E. Mix", "CAN")
+        self.assertEqual(resolved, [("remaster", "Vitamin C - 2004 Remaster - CAN")])
+        self.assertTrue(events[-1]["close"])
+        self.assertEqual(events[-1]["requested"], "Vitamin C - U.N.K.L.E. Mix - CAN")
+
+    def test_closest_prefers_a_plain_version_over_another_remix(self):
+        _, resolved, _ = self.resolve(
+            [track("other", "Vitamin C - Some DJ Remix", "CAN"),
+             track("remaster", "Vitamin C - 2004 Remaster", "CAN")],
+            "Vitamin C - U.N.K.L.E. Mix", "CAN")
+        self.assertEqual(resolved[0][0], "remaster")
+
+    def test_first_search_keeps_the_version_words(self):
+        sp, _, _ = self.resolve([track("unkle", "Vitamin C - U.N.K.L.E. Mix", "CAN")],
+                                "Vitamin C - U.N.K.L.E. Mix", "CAN")
+        self.assertIn("unkle mix", sp.queries[0])
+
+    def test_plain_title_still_takes_one_search(self):
+        sp, _, _ = self.resolve([track("plain", "Only Human", "KH")], "Only Human", "KH")
+        self.assertEqual(sp.searches, 1)
+
+    def test_title_only_line_prefers_the_plain_version(self):
+        _, resolved, _ = self.resolve(
+            [track("mph", "Only Human - MPH Remix", "KH"), track("plain", "Only Human", "KH")],
+            "Only Human", "")
+        self.assertEqual(resolved[0][0], "plain")
+
+    def test_check_only_summary_counts_closest_matches(self):
+        sp, lines = RankedSpotify([track("remaster", "Vitamin C - 2004 Remaster", "CAN")]), []
+        summary = tl.run(sp, "Vitamin C - U.N.K.L.E. Mix - CAN", dry_run=True,
+                         emit=lambda kind, msg, **data: lines.append(msg))
+        self.assertEqual(summary["close"], ["Vitamin C - U.N.K.L.E. Mix - CAN"])
+        self.assertTrue(any("closest version" in line for line in lines))
+        self.assertEqual(sp.created, [])
 
 
 class WritePlaylistTests(unittest.TestCase):

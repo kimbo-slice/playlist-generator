@@ -232,6 +232,54 @@ def is_confident_match(
     return False
 
 
+# Version details that don't make a different recording: remasters, years,
+# mono/stereo, "Original Mix", and featured-artist credits.
+_FEATURING_RE = re.compile(r"\b(?:feat|ft|featuring|with)\b.*$")
+_VERSION_NOISE_RE = re.compile(
+    r"\b(?:original\s+(?:mix|version)|(?:digitally\s+)?remaster(?:ed)?(?:\s+version)?"
+    r"|mono|stereo|(?:19|20)\d\d)\b")
+
+
+def title_version(title: Optional[str]) -> tuple[str, str]:
+    """Split a title into (song, version), both normalized.
+
+    ``"La La Land - Original Mix"`` -> ``("la la land", "")``: an original mix,
+    a remaster or a featured artist is the same recording. ``"Vitamin C -
+    U.N.K.L.E. Mix"`` -> ``("vitamin c", "unkle mix")``: a different one.
+    """
+    full = normalize_text(title)
+    base = normalize_text(strip_release_info(title))
+    extra = full[len(base):] if full.startswith(base) else ""
+    extra = _VERSION_NOISE_RE.sub(" ", _FEATURING_RE.sub(" ", extra))
+    return base, _WHITESPACE_RE.sub(" ", extra).strip()
+
+
+def is_exact_title(candidate_title: Optional[str], wanted_title: Optional[str]) -> bool:
+    """True if two titles name the same song *and* the same version of it."""
+    cand, want = title_version(candidate_title), title_version(wanted_title)
+    if not cand[0] or not want[0]:
+        return False
+    same_song = cand[0] == want[0] or cand[0].replace(" ", "") == want[0].replace(" ", "")
+    return same_song and cand[1].replace(" ", "") == want[1].replace(" ", "")
+
+
+def _match_rank(candidate_title: Optional[str], wanted_title: Optional[str]) -> int:
+    """0 = exact version, 1 = plain version (no version details), 2 = another version."""
+    if is_exact_title(candidate_title, wanted_title):
+        return 0
+    return 1 if not title_version(candidate_title)[1] else 2
+
+
+@dataclass
+class TrackMatch:
+    """The Spotify track chosen for a requested song (see ``resolve_spotify_match``)."""
+    track_id: Optional[str] = None
+    reason: Optional[str] = None   # why nothing was found, when track_id is None
+    name: str = ""
+    artist: str = ""
+    exact: bool = False            # same title *and* version as requested
+
+
 # --------------------------------------------------------------------------- #
 # Playlist building
 # --------------------------------------------------------------------------- #
@@ -533,43 +581,69 @@ class PlaylistBuilder:
     def resolve_spotify_track(
         self, title: str, artist: str
     ) -> tuple[Optional[str], Optional[str]]:
-        """Find the Spotify track ID for a song discovered elsewhere (e.g. Genius).
+        """Spotify track ID for a song, as ``(track_id, None)`` or ``(None, reason)``.
 
-        Returns ``(track_id, None)`` on a verified match, or ``(None, reason)``
-        when the song can't be placed -- ``reason`` is one of ``"not_found"``
-        (Spotify returned nothing across all queries), ``"no_confident_match"``
-        (results came back but none passed verification), or ``"search_error"``.
+        ``reason`` is ``"not_found"`` (Spotify returned nothing),
+        ``"no_confident_match"`` (results, but none verified) or ``"search_error"``.
+        See :meth:`resolve_spotify_match` for how the track is chosen.
+        """
+        match = self.resolve_spotify_match(title, artist)
+        return match.track_id, match.reason
 
-        Tries progressively looser queries and stops at the first candidate that
-        :func:`is_confident_match` accepts, so we neither lose real songs to an
-        over-strict query nor grab the wrong track from a loose one. Escalates
-        only when needed, to keep API calls (and rate-limit exposure) down.
+    def resolve_spotify_match(self, title: str, artist: str) -> TrackMatch:
+        """Find the Spotify track for a requested song, preferring the exact version.
+
+        Every candidate must pass :func:`is_confident_match` (same song, same
+        artist). Among those, the exact version wins ("La La Land - Original Mix"
+        over a re-work; plain "Only Human" over "Only Human - MPH Remix"), then a
+        plain version, then any other version, which comes back with
+        ``exact=False`` so callers can flag it.
+
+        The first query keeps the version words, so Spotify returns that version.
+        A plain title stops at the first query with a verified match, as before;
+        a title that names a version keeps trying the looser queries until it
+        finds that exact version, to keep calls (and rate-limit exposure) down.
         """
         norm_title, norm_artist = song_key(title, artist)
+        full_title = normalize_text(title)
         queries = [
+            "track:{} artist:{}".format(full_title, norm_artist) if norm_artist and full_title else None,
             "track:{} artist:{}".format(norm_title, norm_artist) if norm_artist else None,
             "{} {}".format(title, artist).strip(),
             norm_title or title,
         ]
+        wants_version = bool(title_version(title)[1])
 
-        saw_any_results = False
+        best, best_rank, saw_any_results, tried = None, 3, False, set()
         for query in queries:
-            if not query:
+            if not query or query in tried:
                 continue
+            tried.add(query)
             try:
                 result = self.sp.search(q=query, type="track", limit=10)
             except Exception:
                 self.emit("error", "Error searching Spotify for {} - {}".format(title, artist))
-                return None, "search_error"
+                return TrackMatch(reason="search_error")
             items = result["tracks"]["items"]
             if items:
                 saw_any_results = True
             for item in items:
-                artists = item.get("artists") or [{}]
-                if is_confident_match(item.get("name"), artists[0].get("name"), title, artist):
-                    return item.get("id"), None
+                name = item.get("name")
+                found_artist = (item.get("artists") or [{}])[0].get("name")
+                if not is_confident_match(name, found_artist, title, artist):
+                    continue
+                rank = _match_rank(name, title)
+                if rank < best_rank:
+                    best, best_rank = (item.get("id"), name or "", found_artist or ""), rank
+                if rank == 0:
+                    break
+            if best_rank == 0 or (best is not None and not wants_version):
+                break
 
-        return None, ("no_confident_match" if saw_any_results else "not_found")
+        if best is None:
+            return TrackMatch(reason="no_confident_match" if saw_any_results else "not_found")
+        track_id, name, found_artist = best
+        return TrackMatch(track_id=track_id, name=name, artist=found_artist, exact=best_rank == 0)
 
     # -- match evaluation (with visible QA output) ------------------------- #
     def evaluate_match(self, title: str, artist: str, lyrics: Optional[str]) -> bool:
