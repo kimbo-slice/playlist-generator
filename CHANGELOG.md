@@ -1,5 +1,11 @@
 # Changelog
 
+## Fix: Search titles stopped after the first page
+- Found in real use: "eyeball" filled the box with 48 songs. Spotify returned 48
+  of the 50 asked for (some tracks aren't available here), and the search took
+  the short page as the last one. It now follows Spotify's "next page" link.
+- +1 offline test (291 total). On the old code it gets exactly 48.
+
 ## Spotify title search in the Track list, "Songs to check" in lyric search
 - Track list: **Search titles** finds up to 1,000 songs with your words in the
   title, puts them in a private "Replay scratch" playlist (created once, replaced

@@ -32,13 +32,19 @@ class FakeSpotify:
         self.searches = []                 # (q, limit, offset)
         self.playlists = playlists or {}   # id -> {"name", "owner", "ids"}
         self.created, self.replaced, self.added = [], [], []
+        self.short_pages = set()   # offsets whose page comes back 2 short
 
     def me(self):
         return {"id": "kim"}
 
     def search(self, q, type="track", limit=10, offset=0):
         self.searches.append((q, limit, offset))
-        return {"tracks": {"items": self.catalog[offset:offset + limit]}}
+        items = self.catalog[offset:offset + limit]
+        more = offset + limit < len(self.catalog)
+        # Like Spotify: some pages come back a little short (unavailable tracks).
+        if offset in self.short_pages:
+            items = items[:-2]
+        return {"tracks": {"items": items, "next": "next-page" if more else None}}
 
     def current_user_playlists(self, limit=50, offset=0):
         items = [{"id": pid, "name": p["name"], "owner": {"id": p["owner"]}}
@@ -126,6 +132,14 @@ class SearchToScratchTests(unittest.TestCase):
         _, _, tracks = self.search(sp)
         self.assertEqual(len(tracks), 70)
         self.assertEqual(len(sp.searches), 2)
+
+    def test_a_short_page_does_not_end_the_search(self):
+        # Found in real use: page one came back with 48 of 50, and the search stopped.
+        sp = FakeSpotify(catalog(120))
+        sp.short_pages = {0}
+        _, _, tracks = self.search(sp)
+        self.assertEqual(len(tracks), 118)
+        self.assertEqual(len(sp.searches), 3)
 
     def test_the_same_track_twice_is_kept_once(self):
         sp = FakeSpotify(catalog(2) + catalog(2))

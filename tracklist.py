@@ -320,13 +320,16 @@ def search_to_scratch(sp, query: str, limit: int = SEARCH_LIMIT,
     while offset < limit and not should_stop():
         size = min(SEARCH_PAGE, limit - offset)
         page = sp.search(q="track:{}".format(query), type="track", limit=size, offset=offset)
-        items = (page.get("tracks") or {}).get("items") or []
+        results = page.get("tracks") or {}
+        items = results.get("items") or []
         for item in items:
             track_id = (item or {}).get("id")
             if track_id and track_id not in seen:
                 seen.add(track_id)
                 ids.append(track_id)
-        if len(items) < size:
+        # Spotify's "next" link says whether there's another page. A page can come
+        # back a little short (tracks unavailable here), so its size can't tell.
+        if not items or not results.get("next"):
             break
         offset += size
         emit("progress", "  {} result(s) so far".format(len(ids)), found=len(ids))
