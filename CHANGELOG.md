@@ -1,5 +1,14 @@
 # Changelog
 
+## README screenshots updated (December 18)
+- New screenshots for both tabs, reflecting the December 17 update: no Spotify
+  search in lyric search, the Songs to check box, Search titles in the Track
+  list, and Load with BPM + key (missing from the November screenshots).
+- The example runs are staged from real eyeball runs. The console shows each
+  song's percentage and verdict; lyrics are never displayed.
+- Taken at a normal window width (1000 px), so the layout matches the app: Start
+  beside the checkboxes and the player panel on the right.
+
 ## One console line per song
 - Saved lyrics no longer print a separate "cache hit" line, and a song LRCLIB
   missed in the last 30 days no longer prints "LRCLIB had nothing recently";

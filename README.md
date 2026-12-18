@@ -61,6 +61,12 @@ bangers". Make one public from Spotify whenever you like.
 
 ## Using the app
 
+*Screenshots updated December 18, 2026, to show the December 17 update: lyric
+search finds songs through saved lyrics and Genius search (no Spotify search), with
+a Songs to check box, and the Track list can search Spotify for song titles. The
+example runs are staged from real ones; lyrics themselves are never shown, only
+how much of each song's lyrics the word makes up.*
+
 The app has two tabs. Both share the console (live progress, one line per song),
 the **Stop** button, and a Spotify player showing the playlist being built.
 
@@ -68,7 +74,7 @@ the **Stop** button, and a Spotify player showing the playlist being built.
 
 Builds a playlist from songs whose lyrics use your word.
 
-![The Search lyrics tab: search terms, playlist title, threshold, and where to look for songs](docs/screenshots/search-lyrics.jpg)
+![The Search lyrics tab during a run for "eyeball": search terms, threshold, saved lyrics and Genius search, the Songs to check box, and console lines giving each song's percentage and verdict, never its lyrics](docs/screenshots/search-lyrics.jpg)
 
 - **Search terms** -- one word or phrase, or several separated by commas
   (`kristen, kristin`). A song counts if all the terms together make up enough of
@@ -108,7 +114,7 @@ disappears silently.
 
 Turns a list of songs into a playlist, and can reorder it first.
 
-![The Track list tab after Reorder by tempo + key, asking which tempo to use where two sources disagree](docs/screenshots/track-list-reorder.jpg)
+![The Track list tab: load a playlist or search Spotify for song titles, then the track box; after Reorder by tempo + key it asks which tempo to use where two sources disagree](docs/screenshots/track-list-reorder.jpg)
 
 - **Tracks** -- one per line, as `Title - Artist`. `Artist - Title`, numbering and
   bullets work too.
