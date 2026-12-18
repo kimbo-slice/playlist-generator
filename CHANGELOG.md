@@ -1,5 +1,20 @@
 # Changelog
 
+## Lyric search no longer uses Spotify search
+- Spotify title search is gone as a way to find songs for lyric search (the
+  checkbox, the `--spotify` / `--spotifyPage` flags and the engine). Songs come
+  from saved lyrics and Genius search. Spotify is still used to place matches on
+  your playlist, and by the Track list. This is the first step toward the app
+  split: Spotify's new developer policy (Jan 7, 2027) bans mixing Spotify with
+  lyrics from other services.
+- Measured on "eyeball": Genius search re-found 6 of the 10 matches Spotify search
+  had found. Deezer's title search (not built yet) found 2 of the other 4.
+- The console-event and Stop tests now run through Genius search. One Stop test
+  was hollow (its two fake songs had identical lyrics, so the duplicate check, not
+  Stop, kept the second one out); fixed, and both Stop tests now fail when Stop is
+  broken on purpose.
+- 262 offline tests (2 Spotify-engine tests removed), passing with the network blocked.
+
 ## "On Genius, not readable"
 - In the Genius search stage, a song Genius has full lyrics for but won't serve
   (the 403 block), and that LRCLIB doesn't have, is now labelled

@@ -633,52 +633,6 @@ class PlaylistBuilder:
         self.emit("progress", "Playlist size so far: {}".format(len(self.track_ids)),
                   playlist_size=len(self.track_ids))
 
-    def from_spotify(self, main_search: str, start_offset: int = 0) -> None:
-        """Use Spotify as the discovery engine, matching on Genius lyrics."""
-        self.emit("search", "Searching Spotify for '{}'".format(main_search), engine="spotify")
-        offset = start_offset
-        limit = 50
-        # Spotify caps search paging at offset+limit <= 1000.
-        while offset < 1000:
-            if self.should_stop():
-                break
-            try:
-                response = self.sp.search(
-                    q="track:{}".format(main_search),
-                    type="track",
-                    limit=limit,
-                    offset=offset,
-                )
-            except Exception as exc:
-                # A transient Spotify error (timeout, etc.) shouldn't kill the run;
-                # stop paging this term and let the rest of the run continue.
-                self.emit("error",
-                          "Spotify search failed at offset {} ({}) -- stopping this term".format(
-                              offset, type(exc).__name__),
-                          error=type(exc).__name__)
-                break
-            items = response["tracks"]["items"]
-            if not items:
-                break
-            for song in items:
-                if self.should_stop():
-                    break
-                title = song["name"]
-                artist = song["artists"][0]["name"]
-                if self.already_have(title, artist, song["id"]):
-                    self.emit("duplicate", "Skipping duplicate: {} - {}".format(title, artist),
-                              title=title, artist=artist)
-                    continue
-                lyrics = self.cached_lyrics(title, artist)
-                if self.evaluate_match(title, artist, lyrics):
-                    self.add_song(song["id"], title, artist, lyrics=lyrics)
-            if self.should_stop():
-                break
-            offset += limit
-            self.emit("progress", "Spotify offset now {}".format(offset), offset=offset)
-        self.emit("progress", "Playlist size so far: {}".format(len(self.track_ids)),
-                  playlist_size=len(self.track_ids))
-
     def from_genius(self, main_search: str, start_page: int = 1) -> None:
         """Use Genius as the discovery engine, matching on its lyrics."""
         self.emit("search", "Searching Genius for '{}'".format(main_search), engine="genius")
@@ -866,14 +820,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--saved", default="True",
                         help="Search your saved lyrics first (needs DATABASE_URL)")
-    parser.add_argument("--spotify", "-sp", default="True",
-                        help="Discover songs via Spotify title search")
     parser.add_argument("--genius", "-g", default="True",
                         help="Discover songs via Genius search (matches lyrics, not just titles)")
-    parser.add_argument(
-        "--spotifyPage", "-spp", default=0, type=int,
-        help="Starting Spotify search offset (for resuming an interrupted run)",
-    )
     parser.add_argument(
         "--geniusPage", "-gp", default=1, type=int,
         help="Starting Genius search page (for resuming an interrupted run)",
@@ -911,8 +859,6 @@ def main(argv: Optional[list[str]] = None) -> None:
         builder.from_saved_lyrics()   # all terms at once; no lyric requests
     # Discover candidates for every term; matching still uses the whole set.
     for term in searches:
-        if args.spotify == "True":
-            builder.from_spotify(term, start_offset=args.spotifyPage)
         if args.genius == "True":
             builder.from_genius(term, start_page=args.geniusPage)
 

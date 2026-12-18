@@ -81,12 +81,8 @@ Builds a playlist from songs whose lyrics use your word.
 - **Discover with** -- where to look for songs:
   - **Saved lyrics**: every song whose lyrics are already in your database. Instant,
     and makes no lyric lookups. Needs a database.
-  - **Spotify search**: songs with the word in the *title*.
   - **Genius search**: songs with the word in the *lyrics*. Usually the best source,
     especially for unusual words.
-
-  For a rare word, unchecking Spotify search saves time: title matches rarely use
-  the word enough in their lyrics.
 
 Songs are added to the playlist as they're found, so **Stop** keeps everything
 found so far. Each song's line in the console says what happened:
@@ -163,8 +159,8 @@ Everything in the app also works from a terminal, which is handy for long runs.
     # Lyric search: "hotdog" playlist from songs whose lyrics say hotdog
     python3 generate_playlist.py -q hotdog -t "hotdog playlist"
 
-    # Several terms, a stricter threshold, Genius search only
-    python3 generate_playlist.py -q kristen -m kristin -bt 4 --spotify False
+    # Several terms and a stricter threshold
+    python3 generate_playlist.py -q kristen -m kristin -bt 4
 
     # A track list file (one "Title - Artist" per line) to a new playlist
     python3 tracklist.py songs.txt -t "Bike ride"

@@ -1,4 +1,4 @@
-"""End-to-end pipeline tests: run the REAL from_genius / from_spotify loops.
+"""End-to-end pipeline tests: run the REAL from_genius loop.
 
 Nothing in the production logic is mocked here -- only the network clients are
 fake, returning canned API-shaped data. This exercises the full orchestration
@@ -63,25 +63,6 @@ class FakeCatalogSpotify:
         self.added.extend(tracks)
 
 
-class FakeDiscoverySpotify:
-    """Fake Spotify that returns a page of search results per offset (for from_spotify)."""
-
-    def __init__(self, pages):
-        self.pages = pages
-        self.added = []
-
-    def me(self):
-        return {"id": "test-user"}
-
-    def search(self, q, type="track", limit=50, offset=0):
-        idx = offset // 50
-        items = self.pages[idx] if idx < len(self.pages) else []
-        return {"tracks": {"items": items, "total": 999}}
-
-    def user_playlist_add_tracks(self, user, playlist_id, tracks):
-        self.added.extend(tracks)
-
-
 class FromGeniusPipelineTests(unittest.TestCase):
     def test_full_genius_run(self):
         # One hit that matches AND is on Spotify -> added.
@@ -137,53 +118,6 @@ class FromGeniusPipelineTests(unittest.TestCase):
         )
         builder.from_genius("hotdog")
         self.assertEqual(builder.sp.added, ["sp-hotdog"])  # not duplicated
-
-
-class SpotifyResilienceTests(unittest.TestCase):
-    def test_search_timeout_does_not_crash_run(self):
-        # A transient Spotify error must be caught, not abort the whole run.
-        class BoomSpotify:
-            def me(self):
-                return {"id": "u"}
-
-            def search(self, **kwargs):
-                raise Exception("Read timed out. (read timeout=5)")
-
-            def user_playlist_add_tracks(self, **kwargs):
-                pass
-
-        events = []
-        builder = gp.PlaylistBuilder(
-            sp=BoomSpotify(), genius=None, searches=["x"], threshold=3.0,
-            playlist_id="p", on_event=events.append,
-        )
-        builder.from_spotify("x")  # must NOT raise
-        self.assertTrue(any(e["kind"] == "error" for e in events))
-
-
-class FromSpotifyPipelineTests(unittest.TestCase):
-    def test_full_spotify_run(self):
-        # Two discovered tracks: one has matching lyrics, one has none.
-        pages = [
-            [
-                spotify_track("a", "Hotdog", "Band A"),
-                spotify_track("b", "Hotdog Two", "Band B"),
-            ],
-            [],  # offset 50 empty -> loop stops
-        ]
-        songs_map = {"Hotdog": "hotdog hotdog hotdog hotdog"}  # "Hotdog Two" absent -> no lyrics
-
-        builder = gp.PlaylistBuilder(
-            sp=FakeDiscoverySpotify(pages),
-            genius=FakeGenius([], {}, songs_map=songs_map),
-            searches=["hotdog"],
-            threshold=1.5,
-            playlist_id="playlist-123",
-        )
-        builder.from_spotify("hotdog")
-
-        # Only the song with matching lyrics was added; the lyric-less one was filtered.
-        self.assertEqual(builder.sp.added, ["a"])
 
 
 if __name__ == "__main__":

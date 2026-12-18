@@ -123,7 +123,6 @@
     <label title="Where to look for songs. Saved lyrics needs no lyric lookups at all.">Discover with</label>
     <div class="checks">
       <label><input type="checkbox" id="saved" checked> Saved lyrics</label>
-      <label><input type="checkbox" id="spotify" checked> Spotify search</label>
       <label><input type="checkbox" id="genius" checked> Genius search</label>
     </div>
   </div>
@@ -330,7 +329,6 @@ async function start() {
     query: $("query").value.trim(),
     title: $("title").value.trim() || null,
     threshold: parseFloat($("threshold").value),
-    spotify: $("spotify").checked,
     saved: $("saved").checked,
     genius: $("genius").checked,
   };

@@ -5,7 +5,6 @@ Offline as always -- fake clients, zero API calls.
 
 import os
 import sys
-import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -18,26 +17,34 @@ def spotify_track(track_id, name, artist):
 
 
 class FakeGenius:
-    def __init__(self, songs_map):
-        self.songs_map = songs_map
+    """Genius search pages of hits, plus lyrics by song URL."""
 
-    def search_song(self, title, artist=None, get_full_info=False):
-        text = self.songs_map.get(title)
-        return types.SimpleNamespace(lyrics=text) if text is not None else None
+    def __init__(self, pages, lyrics_by_url):
+        self.pages, self.lyrics_by_url = pages, lyrics_by_url
+
+    def search_songs(self, query, per_page=5, page=1):
+        return {"hits": self.pages[page - 1] if page - 1 < len(self.pages) else []}
+
+    def lyrics(self, song_url):
+        return self.lyrics_by_url.get(song_url, "")
 
 
-class FakeDiscoverySpotify:
-    def __init__(self, pages):
-        self.pages = pages
-        self.added = []
+def genius_hit(url, title, artist):
+    return {"result": {"url": url, "title": title, "primary_artist": {"name": artist}}}
+
+
+class FakeCatalogSpotify:
+    """Spotify that places a song when its name is in the search query, and records adds."""
+
+    def __init__(self, catalog):
+        self.catalog, self.added = catalog, []
 
     def me(self):
         return {"id": "u"}
 
-    def search(self, q, type="track", limit=50, offset=0):
-        idx = offset // 50
-        items = self.pages[idx] if idx < len(self.pages) else []
-        return {"tracks": {"items": items, "total": 999}}
+    def search(self, q, type="track", limit=10, offset=0):
+        items = [t for t in self.catalog if t["name"].lower() in q.lower()]
+        return {"tracks": {"items": items, "total": len(items)}}
 
     def user_playlist_add_tracks(self, user, playlist_id, tracks):
         self.added.extend(tracks)
@@ -46,16 +53,16 @@ class FakeDiscoverySpotify:
 class EventEmissionTests(unittest.TestCase):
     def test_events_captured_via_callback(self):
         events = []
-        pages = [[spotify_track("a", "Hotdog", "Band A")], []]
         builder = gp.PlaylistBuilder(
-            sp=FakeDiscoverySpotify(pages),
-            genius=FakeGenius({"Hotdog": "hotdog hotdog hotdog hotdog"}),
+            sp=FakeCatalogSpotify([spotify_track("a", "Hotdog", "Band A")]),
+            genius=FakeGenius([[genius_hit("u/a", "Hotdog", "Band A")]],
+                              {"u/a": "hotdog hotdog hotdog hotdog"}),
             searches=["hotdog"],
             threshold=1.5,
             playlist_id="p",
             on_event=events.append,
         )
-        builder.from_spotify("hotdog")
+        builder.from_genius("hotdog")
 
         kinds = [e["kind"] for e in events]
         self.assertIn("search", kinds)
@@ -74,7 +81,7 @@ class EventEmissionTests(unittest.TestCase):
     def test_callback_suppresses_stdout(self):
         # With a callback set, emit() routes to it instead of printing.
         events = []
-        b = gp.PlaylistBuilder(sp=FakeDiscoverySpotify([[]]), genius=FakeGenius({}),
+        b = gp.PlaylistBuilder(sp=FakeCatalogSpotify([]), genius=FakeGenius([], {}),
                                searches=["x"], threshold=1.5, playlist_id="p",
                                on_event=events.append)
         b.emit("test", "should not print", value=1)
@@ -85,30 +92,32 @@ class CooperativeStopTests(unittest.TestCase):
     def test_stop_flag_halts_before_processing(self):
         # Stop is requested up front, so no songs get evaluated or added.
         events = []
-        pages = [[spotify_track("a", "Hotdog", "Band A"),
-                  spotify_track("b", "Hotdog Two", "Band B")], []]
         builder = gp.PlaylistBuilder(
-            sp=FakeDiscoverySpotify(pages),
-            genius=FakeGenius({"Hotdog": "hotdog hotdog hotdog"}),
+            sp=FakeCatalogSpotify([spotify_track("a", "Hotdog", "Band A"),
+                                   spotify_track("b", "Hotdog Two", "Band B")]),
+            genius=FakeGenius([[genius_hit("u/a", "Hotdog", "Band A"),
+                                genius_hit("u/b", "Hotdog Two", "Band B")]],
+                              {"u/a": "hotdog hotdog hotdog", "u/b": "hotdog hotdog hotdog"}),
             searches=["hotdog"],
             threshold=1.5,
             playlist_id="p",
             on_event=events.append,
         )
         builder.request_stop()
-        builder.from_spotify("hotdog")
+        builder.from_genius("hotdog")
 
         self.assertEqual(builder.sp.added, [])
         self.assertNotIn("evaluate", [e["kind"] for e in events])
 
     def test_stop_midway_stops_adding_more(self):
         # A callback that trips the stop flag after the first add -> only one song added.
-        pages = [[spotify_track("a", "Hotdog", "Band A"),
-                  spotify_track("b", "Chili Dog", "Band B")], []]
-        songs = {"Hotdog": "hotdog hotdog hotdog", "Chili Dog": "hotdog hotdog hotdog"}
         builder = gp.PlaylistBuilder(
-            sp=FakeDiscoverySpotify(pages),
-            genius=FakeGenius(songs),
+            sp=FakeCatalogSpotify([spotify_track("a", "Hotdog", "Band A"),
+                                   spotify_track("b", "Chili Dog", "Band B")]),
+            genius=FakeGenius([[genius_hit("u/a", "Hotdog", "Band A"),
+                                genius_hit("u/b", "Chili Dog", "Band B")]],
+                              # Different lyrics, so the duplicate check can't be what stops "b".
+                              {"u/a": "hotdog hotdog hotdog", "u/b": "hotdog hotdog chili"}),
             searches=["hotdog"],
             threshold=1.5,
             playlist_id="p",
@@ -119,7 +128,7 @@ class CooperativeStopTests(unittest.TestCase):
                 builder.request_stop()
 
         builder.on_event = stop_after_first_add
-        builder.from_spotify("hotdog")
+        builder.from_genius("hotdog")
 
         self.assertEqual(builder.sp.added, ["a"])  # stopped before the second
 

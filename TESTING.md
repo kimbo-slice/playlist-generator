@@ -9,7 +9,7 @@ Run the suite:
 
 ## What the tests are
 
-264 tests in 18 files, of three kinds.
+262 tests in 18 files, of three kinds.
 
 ### 1. Pure logic -- no outside services at all (~95 tests)
 
@@ -41,7 +41,7 @@ then switch to LRCLIB" behavior.
 | `test_cache.py` | 6 | The lyric cache |
 | `test_playlists.py` | 6 | Private playlists, reusing one you already have |
 | `test_tempo_store.py` | 4 | Saved tempo lookups |
-| `test_pipeline.py` | 4 | Full lyric-search runs, end to end |
+| `test_pipeline.py` | 2 | Full lyric-search runs, end to end |
 
 ### 3. The web app's endpoints (~30 tests)
 
