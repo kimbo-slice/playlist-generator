@@ -83,6 +83,9 @@ Builds a playlist from songs whose lyrics use your word.
     and makes no lyric lookups. Needs a database.
   - **Genius search**: songs with the word in the *lyrics*. Usually the best source,
     especially for unusual words.
+- **Songs to check** -- optional: paste a list (`Title - Artist`, one per line) and
+  each song's lyrics get checked too. Handy with the Track list's **Search titles**:
+  search there, copy the box, paste it here.
 
 Songs are added to the playlist as they're found, so **Stop** keeps everything
 found so far. Each song's line in the console says what happened:
@@ -113,6 +116,10 @@ Turns a list of songs into a playlist, and can reorder it first.
   you like. **Load with BPM + key** does the same, and also shows a table of every
   track's BPM and Camelot key (and where each came from) with a **Copy table**
   button -- handy for pasting into a chat or a notes app.
+- **Or search Spotify for song titles** -- **Search titles** finds up to 1,000
+  songs with those words in the title, puts them in a private playlist in your
+  library called "Replay scratch" (each search replaces what was there), and adds
+  them to the box.
 - **Create playlist** -- makes a new playlist with the title you give, in the
   box's order.
 - **Check only** -- looks every track up on Spotify and reports what it can't
@@ -171,6 +178,12 @@ Everything in the app also works from a terminal, which is handy for long runs.
 
     # Check a list without creating anything
     python3 tracklist.py songs.txt --dry-run
+
+    # Song titles containing "eyeball" -> "Replay scratch", printed as a list
+    python3 tracklist.py --search eyeball > eyeball.txt
+
+    # Check the lyrics of the songs in a file
+    python3 generate_playlist.py -q eyeball --songs eyeball.txt --genius False
 
     # Print a playlist in a tempo + key order (changes nothing)
     python3 reorder.py "https://open.spotify.com/playlist/..."

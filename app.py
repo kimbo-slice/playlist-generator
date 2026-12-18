@@ -46,6 +46,7 @@ class RunParams(BaseModel):
     saved: bool = True      # search the lyric cache first (no lyric requests)
     genius: bool = True     # Genius as a discovery engine; lyrics always use Genius
     matches: Optional[List[str]] = None
+    songs: Optional[str] = None   # songs to check, one "Title - Artist" per line
 
 
 class TracklistParams(BaseModel):
@@ -64,6 +65,10 @@ class ReorderParams(BaseModel):
 
 class PlaylistLink(BaseModel):
     link: str
+
+
+class SpotifySearchParams(BaseModel):
+    query: str   # words to find in song titles
 
 
 class TableParams(BaseModel):
@@ -130,6 +135,9 @@ def default_executor(run: Run) -> None:
 
     if p.saved:
         builder.from_saved_lyrics()   # all terms at once; no lyric requests
+    songs = tracklist.parse_tracklist(p.songs or "")
+    if songs:
+        builder.from_list(songs)      # the user's own list, before any Genius search
     # Discover candidates for every term; matching still uses the whole set.
     for term in searches:
         if p.genius:
@@ -195,6 +203,27 @@ def _tempos_for(run: Run, tracks: list, emit):
     if run.should_stop():
         return None
     return recco, gsb, clips, api_key
+
+
+def spotify_search_executor(run: Run) -> None:
+    """Spotify title search -> the "Replay scratch" playlist -> the Track list box.
+
+    The final "loaded" event carries the playlist's tracks for the box, like
+    Load tracks; the "playlist" event lets the player show the scratch playlist.
+    """
+    p = run.params
+
+    def emit(kind: str, message: str, **data) -> None:
+        run.emit({"kind": kind, "message": message, **data})
+
+    playlist_id, name, tracks = tracklist.search_to_scratch(
+        _spotify_client(), p.query.strip(), emit=emit, should_stop=run.should_stop)
+    if playlist_id is None:
+        return
+    run.playlist_id = playlist_id
+    emit("playlist", "Playlist ready.", playlist_id=playlist_id, track_count=len(tracks))
+    emit("loaded", 'The box now has the {} track(s) from "{}".'.format(len(tracks), name),
+         name=name, tracks=tracks)
 
 
 def table_executor(run: Run) -> None:
@@ -349,6 +378,14 @@ def start_playlist_table(params: TableParams):
     if tracklist.parse_playlist_id(params.link) is None:
         raise HTTPException(status_code=400, detail="That doesn't look like a Spotify playlist link.")
     run = manager.start(params, executor=table_executor)
+    return {"run_id": run.id, "status": run.status}
+
+
+@app.post("/api/spotify-search")
+def start_spotify_search(params: SpotifySearchParams):
+    if not params.query.strip():
+        raise HTTPException(status_code=400, detail="Type something to search for.")
+    run = manager.start(params, executor=spotify_search_executor)
     return {"run_id": run.id, "status": run.status}
 
 

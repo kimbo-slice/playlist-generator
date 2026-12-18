@@ -720,6 +720,33 @@ class PlaylistBuilder:
         self.emit("progress", "Playlist size so far: {}".format(len(self.track_ids)),
                   playlist_size=len(self.track_ids))
 
+    def from_list(self, entries: Iterable[tuple[str, str]]) -> None:
+        """Check the lyrics of songs you list yourself, as ``(title, artist)`` pairs.
+
+        For a list pasted into the app (e.g. a Spotify title search copied over
+        from the Track list). Each song goes through the same lyric lookup and
+        threshold as the other engines; matches are placed on the playlist.
+        """
+        entries = list(entries)
+        self.emit("search", "Checking {} song(s) from your list".format(len(entries)), engine="list")
+        for title, artist in entries:
+            if self.should_stop():
+                break
+            if self.already_have(title, artist):
+                self.emit("duplicate", "Skipping duplicate: {} - {}".format(title, artist),
+                          title=title, artist=artist)
+                continue
+            lyrics = self.cached_lyrics(title, artist)
+            if not self.evaluate_match(title, artist, lyrics):
+                continue
+            track_id, reason = self.resolve_spotify_track(title, artist)
+            if track_id is None:
+                self.record_miss(title, artist, reason)
+                continue
+            self.add_song(track_id, title, artist, lyrics=lyrics)
+        self.emit("progress", "Playlist size so far: {}".format(len(self.track_ids)),
+                  playlist_size=len(self.track_ids))
+
     def from_genius(self, main_search: str, start_page: int = 1) -> None:
         """Use Genius as the discovery engine, matching on its lyrics."""
         self.emit("search", "Searching Genius for '{}'".format(main_search), engine="genius")
@@ -907,6 +934,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--saved", default="True",
                         help="Search your saved lyrics first (needs DATABASE_URL)")
+    parser.add_argument("--songs", metavar="FILE",
+                        help='Also check the lyrics of the songs in FILE ("Title - Artist" per line)')
     parser.add_argument("--genius", "-g", default="True",
                         help="Discover songs via Genius search (matches lyrics, not just titles)")
     parser.add_argument(
@@ -944,6 +973,10 @@ def main(argv: Optional[list[str]] = None) -> None:
 
     if args.saved == "True":
         builder.from_saved_lyrics()   # all terms at once; no lyric requests
+    if args.songs:
+        from tracklist import parse_tracklist   # here, to avoid a circular import
+        with open(args.songs, encoding="utf-8") as handle:
+            builder.from_list(parse_tracklist(handle.read()))
     # Discover candidates for every term; matching still uses the whole set.
     for term in searches:
         if args.genius == "True":

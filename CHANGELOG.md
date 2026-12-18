@@ -1,5 +1,21 @@
 # Changelog
 
+## Spotify title search in the Track list, "Songs to check" in lyric search
+- Track list: **Search titles** finds up to 1,000 songs with your words in the
+  title, puts them in a private "Replay scratch" playlist (created once, replaced
+  by each search), and adds them to the box from that playlist, like Load tracks.
+  Paced: one request per 50 results, 0.3 s apart. Stop keeps what was found.
+  `tracklist.py --search WORDS` does the same from a terminal.
+- Search lyrics: **Songs to check** takes a pasted list and checks each song's
+  lyrics with the same threshold, after Saved lyrics and before Genius search.
+  `generate_playlist.py --songs FILE` does the same from a terminal.
+- The two tabs don't talk to each other: you copy the box and paste it. Built so
+  each half moves as-is in the app split (search to Replay, "Songs to check" to
+  Wordplay).
+- +15 offline tests (290 total, passing with the network blocked). Checked with 8
+  planted bugs (made public, no dedupe, no pause, no 1,000 cap, not title-only,
+  appending instead of replacing, threshold skipped, box ignored); each was caught.
+
 ## Track list: two version-matching follow-ups
 - A featured artist no longer hides the version after it: in "Song (feat.
   Guest) - Radio Edit", "Radio Edit" now counts, so an Extended Mix isn't taken

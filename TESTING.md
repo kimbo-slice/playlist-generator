@@ -9,7 +9,7 @@ Run the suite:
 
 ## What the tests are
 
-275 tests in 18 files, of three kinds.
+290 tests in 19 files, of three kinds.
 
 ### 1. Pure logic -- no outside services at all (~95 tests)
 
@@ -39,6 +39,7 @@ then switch to LRCLIB" behavior.
 | `test_audio_analysis.py` | 10 | Preview-clip tempo (no real downloads) |
 | `test_saved_lyrics.py` | 8 | Searching saved lyrics |
 | `test_cache.py` | 6 | The lyric cache |
+| `test_spotify_search.py` | 15 | Spotify title search to the scratch playlist; Songs to check |
 | `test_playlists.py` | 6 | Private playlists, reusing one you already have |
 | `test_tempo_store.py` | 4 | Saved tempo lookups |
 | `test_pipeline.py` | 2 | Full lyric-search runs, end to end |

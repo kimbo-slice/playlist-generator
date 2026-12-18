@@ -23,6 +23,7 @@
   .controls { display:flex; flex-wrap:wrap; gap:10px; align-items:end;
               padding:14px 20px; border-bottom:1px solid var(--line); background:var(--panel); }
   .field.grow { flex:1 1 320px; }
+  .field.full { flex:1 1 100%; }
   .source { flex:1 1 100%; display:flex; gap:10px; align-items:end; }
   textarea { background:#0e0e0e; border:1px solid var(--line); color:var(--text);
              border-radius:6px; padding:8px 10px; resize:vertical; width:100%;
@@ -127,6 +128,10 @@
     </div>
   </div>
   <button id="start" class="primary go">▶ Start</button>
+  <div class="field grow full">
+    <label for="songs" title="Paste a list (for example a Spotify title search copied from the Track list) and each song's lyrics get checked too">Songs to check (optional), one per line</label>
+    <textarea id="songs" rows="3" placeholder="Title - Artist&#10;Title - Artist&#10;..."></textarea>
+  </div>
 </div>
 
 <div class="controls" id="listControls" hidden>
@@ -137,6 +142,13 @@
     </div>
     <button id="loadList" class="secondary">Load tracks</button>
     <button id="loadTable" class="secondary" title="Load the tracks, plus a copyable table of each track's BPM and key. Changes nothing on Spotify">Load with BPM + key</button>
+  </div>
+  <div class="source">
+    <div class="field grow">
+      <label for="spotifyQuery" title="Finds up to 1,000 songs with these words in the title, puts them in your private &quot;Replay scratch&quot; playlist (replacing what was there), and adds them to the box below">Or search Spotify for song titles (optional)</label>
+      <input type="text" id="spotifyQuery" placeholder="e.g. eyeball">
+    </div>
+    <button id="searchSpotify" class="secondary go">Search titles</button>
   </div>
   <div class="field grow">
     <label for="tracks" title="Artist - Title works too; numbering and blank lines are ignored">Tracks, one per line, in the order you want</label>
@@ -278,6 +290,7 @@ async function poll() {
     }
     if (ev.kind === "reorder") showReorder(ev);
     if (ev.kind === "table") showTable(ev);
+    if (ev.kind === "loaded") addToBox(ev.tracks);
     // A new add OR a duplicate both mean the playlist has at least one track.
     if (ev.kind === "added" || ev.kind === "duplicate") mountPlayer();
     if (ev.kind === "done") { done = true; setStatus(ev.status || "complete"); }
@@ -331,6 +344,7 @@ async function start() {
     threshold: parseFloat($("threshold").value),
     saved: $("saved").checked,
     genius: $("genius").checked,
+    songs: $("songs").value,
   };
   if (!body.query) { alert("Enter a search term first."); return; }
   await begin("/api/run", body, "empty");
@@ -474,6 +488,21 @@ async function copyTable() {
   }
 }
 
+// Append tracks to the box (never overwriting), remembering their exact Spotify tracks.
+function addToBox(tracks) {
+  tracks.forEach((t) => { if (t.id) known[t.line] = t.id; });
+  const box = $("tracks");
+  const existing = box.value.replace(/\s+$/, "");
+  box.value = (existing ? existing + "\n" : "") + tracks.map((t) => t.line).join("\n");
+}
+
+// Spotify title search -> "Replay scratch" playlist -> the box (see the "loaded" event).
+async function searchSpotify() {
+  const query = $("spotifyQuery").value.trim();
+  if (!query) { alert("Type something to search for."); return; }
+  await begin("/api/spotify-search", {query: query}, "noPlaylist");
+}
+
 // Pull an existing playlist's tracks into the box (appended, never overwriting).
 async function loadPlaylist() {
   const link = $("sourceLink").value.trim();
@@ -488,10 +517,7 @@ async function loadPlaylist() {
       line({kind:"error", message:"Could not load that playlist: " + (data.detail || r.status)});
       return false;
     }
-    data.tracks.forEach((t) => { if (t.id) known[t.line] = t.id; });
-    const box = $("tracks");
-    const existing = box.value.replace(/\s+$/, "");
-    box.value = (existing ? existing + "\n" : "") + data.tracks.map((t) => t.line).join("\n");
+    addToBox(data.tracks);
     line({kind:"summary", message:"Loaded " + data.tracks.length + " track(s) from \""
                                    + data.name + "\" into the box. Reorder them, then create."});
     return true;
@@ -526,6 +552,8 @@ $("forgetTempos").onclick = forgetTempos;
 $("loadTable").onclick = loadWithTable;
 $("copyTable").onclick = copyTable;
 $("loadList").onclick = loadPlaylist;
+$("searchSpotify").onclick = searchSpotify;
+$("spotifyQuery").addEventListener("keydown", (e) => { if (e.key === "Enter") searchSpotify(); });
 $("sourceLink").addEventListener("keydown", (e) => { if (e.key === "Enter") loadPlaylist(); });
 $("modeSearch").onclick = () => setMode("search");
 $("modeList").onclick = () => setMode("list");

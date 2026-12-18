@@ -9,6 +9,7 @@ order only has to produce a list.
     pbpaste | python3 tracklist.py -t "Bike ride"         # list from stdin
     python3 tracklist.py -p PLAYLIST_ID --replace tracks.txt   # reorder in place
     python3 tracklist.py --dry-run tracks.txt             # resolve only
+    python3 tracklist.py --search eyeball                 # titles -> "Replay scratch"
 
 Line format is forgiving: "Artist - Title" also works (tried as a fallback),
 the artist is optional, numbering/bullets are ignored, and blank lines and
@@ -23,14 +24,22 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import time
 from typing import Callable, Optional
 
 from generate_playlist import (
     PLAYLIST_DESCRIPTION, PlaylistBuilder, TrackMatch, match_rank, build_spotify_client,
-    is_confident_match, normalize_text,
+    find_own_playlist, is_confident_match, normalize_text,
 )
 
 BATCH_SIZE = 100  # Spotify's per-request limit for playlist items
+
+# Spotify search -> scratch playlist (see search_to_scratch).
+SCRATCH_NAME = "Replay scratch"
+SCRATCH_DESCRIPTION = "Overwritten by every Spotify search in the Track list."
+SEARCH_LIMIT = 1000   # Spotify stops search paging at 1,000 results
+SEARCH_PAGE = 50      # results per search request
+SEARCH_PAUSE = 0.3    # seconds between search requests
 
 _LEADING_MARKER_RE = re.compile(r"^(?:\d+[.)]\s+|[-*•]\s+)")
 _FANCY_DASH_RE = re.compile(r"\s+[–—]\s+")
@@ -288,6 +297,56 @@ def run(sp, text: str, title: Optional[str] = None, playlist_id: Optional[str] =
 
 
 # --------------------------------------------------------------------------- #
+# Spotify search -> scratch playlist
+# --------------------------------------------------------------------------- #
+
+def search_to_scratch(sp, query: str, limit: int = SEARCH_LIMIT,
+                      emit: Callable[..., None] = _print_event,
+                      should_stop: Callable[[], bool] = _never,
+                      sleep: Callable[[float], None] = time.sleep):
+    """Search Spotify for song titles and put the results in your scratch playlist.
+
+    Results go into a playlist in your library first ("Replay scratch", private,
+    created once and overwritten by each search), and the list comes back out by
+    reading that playlist, the same way Load tracks reads any playlist. Pages
+    through up to ``limit`` results, pausing between requests; stopping keeps
+    what was found so far.
+
+    Returns ``(playlist_id, name, tracks)`` with tracks as in :func:`fetch_playlist`;
+    ``playlist_id`` is None when Spotify found nothing (no playlist is touched).
+    """
+    ids, seen, offset = [], set(), 0
+    emit("search", "Searching Spotify for titles with '{}'...".format(query))
+    while offset < limit and not should_stop():
+        size = min(SEARCH_PAGE, limit - offset)
+        page = sp.search(q="track:{}".format(query), type="track", limit=size, offset=offset)
+        items = (page.get("tracks") or {}).get("items") or []
+        for item in items:
+            track_id = (item or {}).get("id")
+            if track_id and track_id not in seen:
+                seen.add(track_id)
+                ids.append(track_id)
+        if len(items) < size:
+            break
+        offset += size
+        emit("progress", "  {} result(s) so far".format(len(ids)), found=len(ids))
+        if offset < limit:
+            sleep(SEARCH_PAUSE)
+
+    if not ids:
+        emit("summary", "Spotify found no titles with '{}'.".format(query))
+        return None, SCRATCH_NAME, []
+    playlist_id = find_own_playlist(sp, SCRATCH_NAME)
+    if playlist_id is None:
+        playlist_id = sp.user_playlist_create(sp.me()["id"], SCRATCH_NAME, public=False,
+                                              description=SCRATCH_DESCRIPTION)["id"]
+    write_playlist(sp, ids, playlist_id=playlist_id, replace=True)
+    name, tracks = fetch_playlist(sp, playlist_id)
+    emit("summary", '{} track(s) are in "{}" and in the box.'.format(len(tracks), name))
+    return playlist_id, name, tracks
+
+
+# --------------------------------------------------------------------------- #
 # CLI
 # --------------------------------------------------------------------------- #
 
@@ -300,12 +359,20 @@ def build_parser() -> argparse.ArgumentParser:
                         help="With -p: overwrite the playlist's contents instead of appending")
     parser.add_argument("--dry-run", action="store_true",
                         help="Resolve and report only; don't touch any playlist")
+    parser.add_argument("--search", metavar="WORDS",
+                        help='Search Spotify for titles, put up to 1,000 results in your '
+                             '"Replay scratch" playlist, and print them as a track list')
     return parser
 
 
 def main(argv: Optional[list[str]] = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.search:
+        _, _, tracks = search_to_scratch(build_spotify_client(), args.search)
+        for track in tracks:
+            print(track["line"])
+        return
     if not args.dry_run and not (args.title or args.playlistId):
         parser.error("give --title for a new playlist, --playlistId for an existing one, or --dry-run")
     if args.replace and not args.playlistId:
