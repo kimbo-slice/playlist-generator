@@ -234,7 +234,8 @@ def is_confident_match(
 
 # Version details that don't make a different recording: remasters, years,
 # mono/stereo, "Original Mix", and featured-artist credits.
-_FEATURING_RE = re.compile(r"\b(?:feat|ft|featuring|with)\b.*$")
+_FEATURING_RE = re.compile(r"^(?:feat|ft|featuring|with)\b")
+_VERSION_SPLIT_RE = re.compile(r"\s[-\u2013\u2014]\s")
 _VERSION_NOISE_RE = re.compile(
     r"\b(?:original\s+(?:mix|version)|(?:digitally\s+)?remaster(?:ed)?(?:\s+version)?"
     r"|mono|stereo|(?:19|20)\d\d)\b")
@@ -247,11 +248,23 @@ def title_version(title: Optional[str]) -> tuple[str, str]:
     a remaster or a featured artist is the same recording. ``"Vitamin C -
     U.N.K.L.E. Mix"`` -> ``("vitamin c", "unkle mix")``: a different one.
     """
-    full = normalize_text(title)
     base = normalize_text(strip_release_info(title))
-    extra = full[len(base):] if full.startswith(base) else ""
-    extra = _VERSION_NOISE_RE.sub(" ", _FEATURING_RE.sub(" ", extra))
-    return base, _WHITESPACE_RE.sub(" ", extra).strip()
+    # Version details live in "(...)"/"[...]" groups and " - ..." segments. Each is
+    # read on its own, so "(feat. X) - Radio Edit" keeps "radio edit".
+    text = title or ""
+    parts = [m.group(0)[1:-1] for m in _PAREN_RE.finditer(text)]
+    suffix = _DASH_SUFFIX_RE.search(_PAREN_RE.sub(" ", text))
+    if suffix:
+        parts += _VERSION_SPLIT_RE.split(" " + suffix.group(0).strip() + " ")
+    version = []
+    for part in parts:
+        part = normalize_text(part)
+        if not part or _FEATURING_RE.match(part):
+            continue
+        part = _WHITESPACE_RE.sub(" ", _VERSION_NOISE_RE.sub(" ", part)).strip()
+        if part:
+            version.append(part)
+    return base, " ".join(version)
 
 
 def is_exact_title(candidate_title: Optional[str], wanted_title: Optional[str]) -> bool:
@@ -263,7 +276,7 @@ def is_exact_title(candidate_title: Optional[str], wanted_title: Optional[str]) 
     return same_song and cand[1].replace(" ", "") == want[1].replace(" ", "")
 
 
-def _match_rank(candidate_title: Optional[str], wanted_title: Optional[str]) -> int:
+def match_rank(candidate_title: Optional[str], wanted_title: Optional[str]) -> int:
     """0 = exact version, 1 = plain version (no version details), 2 = another version."""
     if is_exact_title(candidate_title, wanted_title):
         return 0
@@ -614,7 +627,7 @@ class PlaylistBuilder:
         ]
         wants_version = bool(title_version(title)[1])
 
-        best, best_rank, saw_any_results, tried = None, 3, False, set()
+        best, best_key, saw_any_results, tried = None, (3, 0), False, set()
         for query in queries:
             if not query or query in tried:
                 continue
@@ -632,18 +645,18 @@ class PlaylistBuilder:
                 found_artist = (item.get("artists") or [{}])[0].get("name")
                 if not is_confident_match(name, found_artist, title, artist):
                     continue
-                rank = _match_rank(name, title)
-                if rank < best_rank:
-                    best, best_rank = (item.get("id"), name or "", found_artist or ""), rank
-                if rank == 0:
-                    break
-            if best_rank == 0 or (best is not None and not wants_version):
+                # Ties go to fewer credited artists: an original usually credits only
+                # its artist, while a re-work with the same title adds the remixers.
+                key = (match_rank(name, title), len(item.get("artists") or []))
+                if key < best_key:
+                    best, best_key = (item.get("id"), name or "", found_artist or ""), key
+            if best_key[0] == 0 or (best is not None and not wants_version):
                 break
 
         if best is None:
             return TrackMatch(reason="no_confident_match" if saw_any_results else "not_found")
         track_id, name, found_artist = best
-        return TrackMatch(track_id=track_id, name=name, artist=found_artist, exact=best_rank == 0)
+        return TrackMatch(track_id=track_id, name=name, artist=found_artist, exact=best_key[0] == 0)
 
     # -- match evaluation (with visible QA output) ------------------------- #
     def evaluate_match(self, title: str, artist: str, lyrics: Optional[str]) -> bool:

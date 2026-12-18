@@ -209,6 +209,22 @@ class VersionMatchTests(unittest.TestCase):
             "Only Human", "")
         self.assertEqual(resolved[0][0], "plain")
 
+    def test_version_after_a_featured_artist_still_counts(self):
+        _, resolved, events = self.resolve(
+            [track("extended", "Song (feat. Guest) - Extended Mix", "Artist"),
+             track("radio", "Song (feat. Guest) - Radio Edit", "Artist")],
+            "Song (feat. Guest) - Radio Edit", "Artist")
+        self.assertEqual(resolved[0][0], "radio")
+        self.assertFalse(events[-1].get("close"))
+
+    def test_same_title_tie_goes_to_fewer_credited_artists(self):
+        # A re-work titled exactly like the original, listed first, crediting remixers too.
+        rework = {"id": "rework", "name": "Garden",
+                  "artists": [{"name": "Solo Artist"}, {"name": "Remixer A"}, {"name": "Remixer B"}]}
+        _, resolved, _ = self.resolve([rework, track("original", "Garden", "Solo Artist")],
+                                      "Garden", "Solo Artist")
+        self.assertEqual(resolved[0][0], "original")
+
     def test_check_only_summary_counts_closest_matches(self):
         sp, lines = RankedSpotify([track("remaster", "Vitamin C - 2004 Remaster", "CAN")]), []
         summary = tl.run(sp, "Vitamin C - U.N.K.L.E. Mix - CAN", dry_run=True,

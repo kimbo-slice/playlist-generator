@@ -1,5 +1,16 @@
 # Changelog
 
+## Track list: two version-matching follow-ups
+- A featured artist no longer hides the version after it: in "Song (feat.
+  Guest) - Radio Edit", "Radio Edit" now counts, so an Extended Mix isn't taken
+  as exact. Each "(...)" group and " - ..." segment is read on its own.
+- When two tracks have the same title and version (a re-work titled exactly
+  like the original), the one crediting fewer artists wins. A re-work usually
+  adds its remixers to the credits. Aimed at "La La Land - Green Velvet".
+- The ranking helper is now public (`match_rank`), as intended last time.
+- +2 offline tests (275 total, passing with the network blocked); both fail on
+  the previous code.
+
 ## Track list: "#" titles and exact versions (Glamb Roast QA)
 - Lines starting with "#" were skipped as comments, so "#5 (Go Bang!) – Dinosaur
   L" never got searched. Now only "#" followed by a space (or "#" alone, or a

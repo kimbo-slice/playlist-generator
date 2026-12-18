@@ -26,7 +26,7 @@ import sys
 from typing import Callable, Optional
 
 from generate_playlist import (
-    PLAYLIST_DESCRIPTION, PlaylistBuilder, TrackMatch, _match_rank, build_spotify_client,
+    PLAYLIST_DESCRIPTION, PlaylistBuilder, TrackMatch, match_rank, build_spotify_client,
     is_confident_match, normalize_text,
 )
 
@@ -138,14 +138,15 @@ def _resolve_title_only(sp, title: str) -> TrackMatch:
         result = sp.search(q="track:{}".format(title), type="track", limit=10)
     except Exception:
         return TrackMatch(reason="search_error")
-    best, best_rank = None, 3
+    best, best_key = None, (3, 0)
     for item in result["tracks"]["items"]:
         artist = (item.get("artists") or [{}])[0].get("name")
         if is_confident_match(item.get("name"), artist, title, artist):
-            rank = _match_rank(item.get("name"), title)
-            if rank < best_rank:
-                best, best_rank = TrackMatch(item.get("id"), None, item.get("name") or "",
-                                             artist or "", rank == 0), rank
+            # Ties go to fewer credited artists (see resolve_spotify_match).
+            key = (match_rank(item.get("name"), title), len(item.get("artists") or []))
+            if key < best_key:
+                best, best_key = TrackMatch(item.get("id"), None, item.get("name") or "",
+                                            artist or "", key[0] == 0), key
     return best or TrackMatch(reason="not_found")
 
 
