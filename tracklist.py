@@ -37,9 +37,10 @@ BATCH_SIZE = 100  # Spotify's per-request limit for playlist items
 # Spotify search -> scratch playlist (see search_to_scratch).
 SCRATCH_NAME = "Replay scratch"
 SCRATCH_DESCRIPTION = "Overwritten by every Spotify search in the Track list."
-SEARCH_LIMIT = 1000   # Spotify stops search paging at 1,000 results
-SEARCH_PAGE = 50      # results per search request
+SEARCH_LIMIT = 1000   # Spotify: offset + limit can't exceed 1,000
+SEARCH_PAGE = 10      # Spotify's documented maximum per search request (since Feb 2026)
 SEARCH_PAUSE = 0.3    # seconds between search requests
+PROGRESS_EVERY = 100  # results between "so far" lines
 
 _LEADING_MARKER_RE = re.compile(r"^(?:\d+[.)]\s+|[-*•]\s+)")
 _FANCY_DASH_RE = re.compile(r"\s+[–—]\s+")
@@ -309,8 +310,8 @@ def search_to_scratch(sp, query: str, limit: int = SEARCH_LIMIT,
     Results go into a playlist in your library first ("Replay scratch", private,
     created once and overwritten by each search), and the list comes back out by
     reading that playlist, the same way Load tracks reads any playlist. Pages
-    through up to ``limit`` results, pausing between requests; stopping keeps
-    what was found so far.
+    through up to ``limit`` results, 10 per request (Spotify's documented
+    maximum), pausing between requests; stopping keeps what was found so far.
 
     Returns ``(playlist_id, name, tracks)`` with tracks as in :func:`fetch_playlist`;
     ``playlist_id`` is None when Spotify found nothing (no playlist is touched).
@@ -320,19 +321,20 @@ def search_to_scratch(sp, query: str, limit: int = SEARCH_LIMIT,
     while offset < limit and not should_stop():
         size = min(SEARCH_PAGE, limit - offset)
         page = sp.search(q="track:{}".format(query), type="track", limit=size, offset=offset)
-        results = page.get("tracks") or {}
-        items = results.get("items") or []
+        items = (page.get("tracks") or {}).get("items") or []
         for item in items:
             track_id = (item or {}).get("id")
             if track_id and track_id not in seen:
                 seen.add(track_id)
                 ids.append(track_id)
-        # Spotify's "next" link says whether there's another page. A page can come
-        # back a little short (tracks unavailable here), so its size can't tell.
-        if not items or not results.get("next"):
+        # Only an empty page ends the search. A page can come back a little short
+        # (tracks unavailable here), and Spotify's "next" link has said "no more"
+        # while more results existed, so neither can be trusted to mean "done".
+        if not items:
             break
         offset += size
-        emit("progress", "  {} result(s) so far".format(len(ids)), found=len(ids))
+        if offset % PROGRESS_EVERY == 0:
+            emit("progress", "  {} result(s) so far".format(len(ids)), found=len(ids))
         if offset < limit:
             sleep(SEARCH_PAUSE)
 

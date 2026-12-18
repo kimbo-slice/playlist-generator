@@ -33,6 +33,7 @@ class FakeSpotify:
         self.playlists = playlists or {}   # id -> {"name", "owner", "ids"}
         self.created, self.replaced, self.added = [], [], []
         self.short_pages = set()   # offsets whose page comes back 2 short
+        self.next_says_done = False  # "next" is null even when more results exist
 
     def me(self):
         return {"id": "kim"}
@@ -41,9 +42,12 @@ class FakeSpotify:
         self.searches.append((q, limit, offset))
         items = self.catalog[offset:offset + limit]
         more = offset + limit < len(self.catalog)
-        # Like Spotify: some pages come back a little short (unavailable tracks).
+        # Like Spotify: some pages come back a little short (unavailable tracks),
+        # and "next" can say "no more" while more results exist.
         if offset in self.short_pages:
             items = items[:-2]
+        if self.next_says_done:
+            more = False
         return {"tracks": {"items": items, "next": "next-page" if more else None}}
 
     def current_user_playlists(self, limit=50, offset=0):
@@ -123,23 +127,34 @@ class SearchToScratchTests(unittest.TestCase):
         sp = FakeSpotify(catalog(1200))
         _, _, tracks = self.search(sp)
         self.assertEqual(len(tracks), 1000)
-        self.assertEqual(len(sp.searches), 20)
+        self.assertEqual(len(sp.searches), 100)
         self.assertEqual(max(offset + limit for _, limit, offset in sp.searches), 1000)
-        self.assertEqual(len(self.pauses), 19)
+        self.assertEqual(len(self.pauses), 99)
+
+    def test_never_asks_for_more_than_spotifys_documented_10_per_request(self):
+        sp = FakeSpotify(catalog(1200))
+        self.search(sp)
+        self.assertEqual(max(limit for _, limit, _ in sp.searches), 10)
 
     def test_stops_paging_when_spotify_runs_out(self):
         sp = FakeSpotify(catalog(70))
         _, _, tracks = self.search(sp)
         self.assertEqual(len(tracks), 70)
-        self.assertEqual(len(sp.searches), 2)
+        self.assertEqual(len(sp.searches), 8)   # 7 full pages, then an empty one
 
     def test_a_short_page_does_not_end_the_search(self):
-        # Found in real use: page one came back with 48 of 50, and the search stopped.
+        # Found in real use: page one came back with 48 of the 50 asked for.
         sp = FakeSpotify(catalog(120))
         sp.short_pages = {0}
         _, _, tracks = self.search(sp)
         self.assertEqual(len(tracks), 118)
-        self.assertEqual(len(sp.searches), 3)
+
+    def test_next_saying_no_more_does_not_end_the_search(self):
+        # Found in real use: "next" was null after the first page, with more to come.
+        sp = FakeSpotify(catalog(120))
+        sp.next_says_done = True
+        _, _, tracks = self.search(sp)
+        self.assertEqual(len(tracks), 120)
 
     def test_the_same_track_twice_is_kept_once(self):
         sp = FakeSpotify(catalog(2) + catalog(2))
@@ -161,7 +176,7 @@ class SearchToScratchTests(unittest.TestCase):
             return len(calls) > 1
 
         _, _, tracks = self.search(sp, should_stop=stop_after_first_page)
-        self.assertEqual(len(tracks), 50)
+        self.assertEqual(len(tracks), 10)
         self.assertEqual(len(sp.searches), 1)
 
 

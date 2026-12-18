@@ -1,5 +1,16 @@
 # Changelog
 
+## Fix: Search titles follows Spotify's current search rules
+- Spotify's documented maximum is now 10 results per search request (since Feb
+  2026), so Search titles asks for 10 at a time, 0.3 s apart. A full 1,000 takes
+  about 100 requests.
+- Spotify's "next page" link and "total" can't be trusted for search anymore:
+  live checks showed page one saying "no next page, total 48" while later pages
+  came back full (with a total that grew as it paged). Only an empty page ends
+  the search now.
+- The earlier "follow the next link" fix still stopped at 48; this replaces it.
+- +2 offline tests (293 total); both fail on the previous code.
+
 ## Fix: Search titles stopped after the first page
 - Found in real use: "eyeball" filled the box with 48 songs. Spotify returned 48
   of the 50 asked for (some tracks aren't available here), and the search took
